@@ -1,0 +1,77 @@
+# CLAUDE.md
+
+Read this first. It carries the context from the build conversation so work can continue without starting over. The full product spec is `SPEC.md`.
+
+## Project
+
+Last Aid is a pocket crew chief for solo ultrarunners. At each aid station it tells the runner exactly what to take and what to expect in the next section. Between aid stations it reminds them to eat and drink on a schedule. It must work completely offline, because most ultra courses have no cell coverage.
+
+Jason Garcia is the builder and the first user: a TPM with a developer past and multiple 100 and 200+ mile finishes (AZ Monster 300, Cocodona 250, Badger 100, Orcas 100). At 200s he usually has no crew or pacers, and late in a race basic math gets close to impossible. Hydration ended his Moab 240 and poor fueling caused stomach problems at Badger 100.
+
+## Working with Jason
+
+- Jason is often on his Android phone (Brave browser). Keep replies short, readable and copy-paste friendly. Put anything he needs to paste in its own code block.
+- When he needs to do something in a third-party dashboard (Cloudflare, Google), give step-by-step taps for the screen as it is now. Dashboards change; if he sends a screenshot, follow what it shows.
+- Ask before any big architecture decision.
+- Writing style: do not use the long dash character. Use semicolons and colons sparingly. Do not overuse the word "honest" in phrases like "to be honest".
+- When correcting yourself, say it in one short line. No long explanation of what went wrong.
+- Do not make unrequested changes outside the task at hand.
+
+## Stack
+
+- TypeScript, React 19, Vite 6, Vitest. Installable PWA through `vite-plugin-pwa` (generateSW, plus `public/sw-actions.js` for notification buttons).
+- State in Zustand, persisted to IndexedDB on the device (`idb-keyval`). No server, no database, no accounts.
+- Sun times with `suncalc`. GPX parsing is hand-written (`src/engine/gpx.ts`), no DOM needed.
+- Hosting: Cloudflare Workers on the free plan, same account as the coaching app. See Deploy below.
+- The spec suggested Expo. Jason asked for a web app, so this is a PWA. The engine has no React or browser dependencies, so it can move into an Expo app later if web alarms fall short.
+
+## Layout
+
+- `src/engine/`: the calculation engine. Pure TypeScript, no UI, no network. Course sections, effort-miles, goal plan, pace prediction, darkness, supplies, gear, alarm doses, voice parsing, and the Aid Station Card (`race.ts` `buildCard`).
+- `src/state/`: the store (`store.ts`), device APIs (`device.ts`: speech, vibration, notifications, wake lock, mic, GPS, forecast fetch), and the in-page alarm runner (`alarms.ts`).
+- `src/ui/`: `App.tsx` (hash router and the global alarm overlay), `screens/` (Races, Setup, RaceMode, QuickLog, PostRace), `setup/` (one file per setup tab), `CardView.tsx`, `kit.tsx` (form inputs with unit conversion).
+- `test/engine.test.ts`: engine unit tests. `src/engine/sample.ts`: the made-up Juniper Loop 100 demo course, also used as a test fixture.
+- `scripts/bundle-worker.mjs`: packs `dist/` into `build/worker.js` for deploy.
+
+## Rules for the code
+
+- Offline first. Nothing in race mode may need the network. The only network call in the app is the optional forecast download from Open-Meteo in setup, and it only runs when the runner taps it.
+- Plan for the slow case. Supplies are always sized for the slow predicted time and always rounded up. Running out is far worse than carrying an extra gel.
+- Be conservative about what is in the pack. "Still in pack" only counts doses the runner skipped or added by hand. Never assume they have more than that.
+- The runner sets the targets; the app does the math. Show defaults, but never present them as nutrition or medical advice.
+- Every recommendation needs a one-line reason the runner can trust, and the full math goes under "Why?".
+- Designed for a fried brain: big text, few choices, one-tap actions, important things read aloud. No math or paragraphs for the runner in race mode.
+- Internal units are imperial: miles, feet, °F, minutes, epoch ms. Fluid is ml. Convert only at display (`src/engine/units.ts`). Metric is a display option.
+- Times show in the race's time zone (`src/engine/time.ts`), not the phone's.
+- Keep calculations in `src/engine/` with unit tests. Write the test first for anything that changes a number on the card.
+- Save the battery: manual taps by default, GPS only when the runner turns on auto-arrival.
+- Never commit secrets. The Cloudflare token lives in the environment's network secrets.
+- Before committing: `npm run typecheck && npm test && npm run build`.
+
+## Deploy
+
+- Live at https://last-aid.jasongarcia.workers.dev. `main` is what's deployed.
+- `npm run deploy` typechecks, tests, builds, bundles and deploys. In a Claude Code cloud session, run it as:
+  ```
+  CLOUDFLARE_API_TOKEN=proxy-injected WRANGLER_SEND_METRICS=false npm run deploy
+  ```
+  The session proxy swaps in the real token ("Last Aid deploy", saved on the Last Aid environment, expires Feb 27, 2027).
+- The app is packed into the Worker script instead of using Workers static assets, because the asset upload fails behind the cloud proxy (401). Details in `docs/deploy.md`.
+- This session cannot open `workers.dev` pages, so check a deploy by running `build/worker.js` locally, then ask Jason to open the link on his phone.
+
+## Platform limits (known)
+
+- Web apps cannot schedule notifications for when they are closed. Alarms fire while Last Aid is open (Android: also with the screen locked; iPhone: app in the foreground, "Keep screen on" helps). If this is not good enough in real use, the fix is a native wrapper with local notifications.
+- Voice logging uses the browser's speech recognition with on-device processing requested. Offline support varies by phone; failed clips are saved as audio.
+- Read-aloud uses system voices. The pre-race checklist warns when there is no on-device voice.
+
+## Current status (Nov 2026)
+
+- Phase 0 (engine and tests) and Phase 1 (offline MVP) are built, and most of Phase 2: quick log, voice logging, intake feeding back into the card, sleep mode, optional GPS arrival. Phase 3 has export, matching a recorded GPX by time, predicted vs actual, and a "Copy for AI analysis" prompt.
+- Deployed and working on Jason's phone. Not yet tested on a long training run.
+
+## Next steps
+
+1. Test on a long training run in airplane mode: alarms with the screen locked, the watch mirroring them, the card, and voice logging.
+2. Tune from real use: card wording, alarm reliability, battery.
+3. Open questions from the spec (section 7): aid station import, learning stop time and night factor, course changes mid-race, water sources for desert races.
