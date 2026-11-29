@@ -194,6 +194,8 @@ export interface StationLog {
   sleeps?: { start: number; end?: number }[];
   /** what was packed on leaving: food id -> servings, plus water */
   packed?: { items: Record<string, number>; waterMl: number };
+  /** prediction made when leaving, for post-race review */
+  predicted?: { fastMin: number; likelyMin: number; slowMin: number };
 }
 
 export interface IntakeLog {
@@ -252,6 +254,22 @@ export interface Race {
   notes: Note[];
   /** manual edits to "still in pack" for the current stop */
   packOverride?: { stationId: string; items: Record<string, number>; waterMl: number };
+  /** alarm runtime state, keyed by kind or 'all' in shared mode */
+  alarmState?: AlarmState;
+  /** ticked lines on the current card */
+  cardChecks?: { stationId: string; keys: string[] };
+  /** optional GPS auto-arrival */
+  geofence?: { enabled: boolean; radiusM: number };
+  /** wake-up alarm while sleeping, epoch ms */
+  wakeAt?: number;
+}
+
+export type AlarmKey = AlarmKind | 'all';
+
+export interface AlarmState {
+  lastHandled: Partial<Record<AlarmKey, number>>;
+  snoozedUntil: Partial<Record<AlarmKey, number>>;
+  carry: Partial<Record<AlarmKind, number>>;
 }
 
 export type RacePhase =

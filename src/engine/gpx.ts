@@ -66,7 +66,7 @@ export function parseGpx(xml: string): ParsedGpx {
     points = parsePointElements(xml, 'rtept').map(toPoint).filter((p): p is TrackPoint => !!p);
   }
   const waypoints: Waypoint[] = parsePointElements(xml, 'wpt')
-    .map((el) => {
+    .map((el): Waypoint | null => {
       const p = toPoint(el);
       if (!p) return null;
       return { name: child(el.body, 'name') ?? 'Waypoint', lat: p.lat, lon: p.lon, eleFt: p.eleFt };

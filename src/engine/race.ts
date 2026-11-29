@@ -66,8 +66,11 @@ export function completedSections(race: Race, beforeIndex = Infinity): Completed
   return out;
 }
 
+/** The goal plan, anchored on the actual start tap once the race has begun. */
 export function goalPlan(race: Race): GoalPlan {
-  return buildGoalPlan(race.start, sortedStations(race), race.sections, race.plan, race.prediction);
+  const st = sortedStations(race);
+  const actualStart = st[0] ? logFor(race, st[0].id)?.departedAt : undefined;
+  return buildGoalPlan(actualStart ?? race.start, st, race.sections, race.plan, race.prediction);
 }
 
 /** Darkness at the section's midpoint between its two stations. */

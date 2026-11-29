@@ -486,3 +486,15 @@ describe('race mode and the Aid Station Card', () => {
     expect(nextDue(0, 30, undefined, 5 * HOUR)).toBe(5 * HOUR);
   });
 });
+
+describe('plan anchoring', () => {
+  it('compares against the actual start, not the scheduled one', () => {
+    const start = Date.UTC(2026, 4, 2, 13);
+    const r = demoRace(start);
+    const st = sortedStations(r);
+    const actual = start - 3 * 24 * HOUR;
+    r.stationLogs.push({ stationId: st[0].id, arrivedAt: actual, departedAt: actual, source: 'tap' });
+    const card = buildCard(r, 1, actual + 2 * HOUR + 10 * MIN, actual + 2 * HOUR)!;
+    expect(Math.abs(card.deltaMin!)).toBeLessThan(60);
+  });
+});
