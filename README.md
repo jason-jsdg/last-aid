@@ -4,6 +4,8 @@ A pocket crew chief for solo ultrarunners. At each aid station it tells you what
 
 Built from [SPEC.md](SPEC.md) as an installable web app (PWA). Install it to your phone's home screen, open it once online, and it runs in airplane mode from then on.
 
+Deploying: see [docs/deploy.md](docs/deploy.md) (Cloudflare Workers, `npm run deploy`).
+
 ## Run it
 
 ```bash
