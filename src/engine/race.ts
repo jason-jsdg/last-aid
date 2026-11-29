@@ -54,7 +54,8 @@ export function completedSections(race: Race, beforeIndex = Infinity): Completed
     const arr = logFor(race, st[i + 1].id)?.arrivedAt;
     const sec = race.sections[i];
     if (dep === undefined || arr === undefined || !sec) continue;
-    if (arr <= dep) continue;
+    // Ignore impossible sections (a tap a few seconds after leaving).
+    if (arr - dep < MIN) continue;
     out.push({
       index: i,
       departedAt: dep,
@@ -319,10 +320,16 @@ export function buildCard(race: Race, index: number, departAt: number, arrivedAt
   const slowShown = up5(prediction.slowMin);
   const etaText = `${formatDuration(likelyShown)} to ${formatDuration(slowShown)}`;
   const arriveText = `${formatClock(departAt + likelyShown * MIN, tz)} to ${formatClock(departAt + slowShown * MIN, tz)}`;
-  const headline = `${next.name} (mile ${next.mile.toFixed(1)}), ${fmtDist(section.miles, u)}, ${fmtGain(section.gainOverrideFt ?? section.gainFt, u)}`;
+  const timed = section.miles <= 0;
+  const plannedMin = plan.sections[index]?.goalMovingMin ?? 0;
+  const headline = timed
+    ? `${next.name}, planned ${formatDuration(plannedMin)}`
+    : `${next.name} (mile ${next.mile.toFixed(1)}), ${fmtDist(section.miles, u)}, ${fmtGain(section.gainOverrideFt ?? section.gainFt, u)}`;
 
   const why: string[] = [
-    `Effort-miles: ${section.miles.toFixed(1)} mi + ${section.gainOverrideFt ?? section.gainFt} ft ÷ ${race.prediction.ftPerEffortMile} = ${effort.toFixed(1)}.`,
+    timed
+      ? `Planned by time: ${formatDuration(plannedMin)}. Pace is compared with your plan, not with miles.`
+      : `Effort-miles: ${section.miles.toFixed(1)} mi + ${section.gainOverrideFt ?? section.gainFt} ft ÷ ${race.prediction.ftPerEffortMile} = ${effort.toFixed(1)}.`,
     pace.actualPace !== undefined
       ? `Your recent pace is ${pace.actualPace.toFixed(1)} min per effort-mile (last ${pace.sectionsUsed} sections), plan pace ${goalPace.toFixed(1)}. Using ${pace.pace.toFixed(1)} (${Math.round(pace.actualWeight * 100)}% actual).`
       : `No completed sections yet, so using plan pace ${goalPace.toFixed(1)} min per effort-mile.`,
@@ -342,7 +349,9 @@ export function buildCard(race: Race, index: number, departAt: number, arrivedAt
     ...(w.waterMl > 0 ? [`${speakFluid(w.waterMl)} of water${w.fillEverything ? ', fill everything' : ''}`] : []),
   ];
   const speech = [
-    `Next: ${next.name}. ${speakDist(section.miles, u)}, ${speakElev(section.gainOverrideFt ?? section.gainFt, u)} of climbing.`,
+    timed
+      ? `Next: ${next.name}.`
+      : `Next: ${next.name}. ${speakDist(section.miles, u)}, ${speakElev(section.gainOverrideFt ?? section.gainFt, u)} of climbing.`,
     `${speakDuration(likelyShown)} to ${speakDuration(slowShown)}. Arrive ${speakClock(departAt + likelyShown * MIN, tz)} to ${speakClock(departAt + slowShown * MIN, tz)}.`,
     ...speechStatus,
     takeSpeech.length ? `Take: ${takeSpeech.join(', ')}.` : 'Nothing to add from your food list.',
@@ -380,4 +389,65 @@ export function packedFromCard(card: AidStationCard, carrying: Carrying): Statio
   const items: Record<string, number> = { ...carrying.items };
   for (const t of card.supplies.take) items[t.foodId] = (items[t.foodId] ?? 0) + t.servings;
   return { items, waterMl: card.supplies.water.waterMl + carrying.waterMl };
+}
+
+export interface FuelingSummary {
+  startedAt: number;
+  endedAt: number;
+  movingHours: number;
+  stopMin: number;
+  perHour: { carbsG: number; fluidMl: number; sodiumMg: number; calories: number };
+  total: { carbsG: number; fluidMl: number; sodiumMg: number; calories: number };
+  target: { carbsG: number; fluidMl: number; sodiumMg: number };
+  alarms: { kind: 'carbs' | 'fluid' | 'sodium'; done: number; skipped: number }[];
+  feelingBad: number;
+  logged: boolean;
+}
+
+/** Whole-run intake versus target, for practice runs and post-race review. */
+export function fuelingSummary(race: Race, now = Date.now()): FuelingSummary | undefined {
+  const st = sortedStations(race);
+  const startedAt = st[0] ? logFor(race, st[0].id)?.departedAt : undefined;
+  if (startedAt === undefined) return undefined;
+  const fin = logFor(race, st[st.length - 1].id)?.arrivedAt;
+  const endedAt = fin ?? now;
+  let stopMin = 0;
+  for (const s of st.slice(1, -1)) {
+    const l = logFor(race, s.id);
+    if (l?.arrivedAt === undefined) continue;
+    const leave = l.departedAt ?? Math.min(endedAt, now);
+    if (leave > l.arrivedAt) stopMin += (leave - l.arrivedAt) / MIN;
+  }
+  const movingHours = Math.max(0, (endedAt - startedAt) / HOUR - stopMin / 60);
+  const sum = { carbsG: 0, fluidMl: 0, sodiumMg: 0, calories: 0 };
+  const alarms = (['carbs', 'fluid', 'sodium'] as const).map((kind) => ({ kind, done: 0, skipped: 0 }));
+  let logged = false;
+  for (const l of race.intake) {
+    if (l.time < startedAt || l.time > endedAt) continue;
+    logged = true;
+    if (l.alarmKind) {
+      const a = alarms.find((x) => x.kind === l.alarmKind)!;
+      if (l.status === 'done') a.done++;
+      else a.skipped++;
+    }
+    if (l.status !== 'done') continue;
+    const n = nutrientsOf(l, race.foods);
+    sum.carbsG += n.carbsG;
+    sum.fluidMl += n.fluidMl;
+    sum.sodiumMg += n.sodiumMg;
+    sum.calories += n.calories;
+  }
+  const h = movingHours > 0 ? movingHours : 1;
+  return {
+    startedAt,
+    endedAt,
+    movingHours,
+    stopMin,
+    total: sum,
+    perHour: { carbsG: sum.carbsG / h, fluidMl: sum.fluidMl / h, sodiumMg: sum.sodiumMg / h, calories: sum.calories / h },
+    target: { carbsG: race.targets.carbsGPerH, fluidMl: race.targets.fluidMlPerH, sodiumMg: race.targets.sodiumMgPerH },
+    alarms,
+    feelingBad: race.notes.filter((n) => n.kind === 'feeling_bad' && n.time >= startedAt && n.time <= endedAt).length,
+    logged,
+  };
 }

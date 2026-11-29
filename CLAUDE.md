@@ -69,9 +69,10 @@ Jason Garcia is the builder and the first user: a TPM with a developer past and 
 
 - Phase 0 (engine and tests) and Phase 1 (offline MVP) are built, and most of Phase 2: quick log, voice logging, intake feeding back into the card, sleep mode, optional GPS arrival. Phase 3 has export, matching a recorded GPX by time, predicted vs actual, and a "Copy for AI analysis" prompt.
 - Deployed and working on Jason's phone. Not yet tested on a long training run.
+- Long runs for practice (`src/engine/longrun.ts`, `src/ui/screens/LongRunNew.tsx`): a quick run planned by time (distance optional) with optional refill stops, food, targets and alarms copied from the latest race, an End run button, and a Fueling summary on the review page (intake per moving hour vs targets, alarms done and skipped). Timed sections use `effortMilesOverride` = planned minutes ÷ default pace so actual vs plan still works. Practice is a core use: rehearse race-day fueling before the race.
 
 ## Next steps
 
-1. Test on a long training run in airplane mode: alarms with the screen locked, the watch mirroring them, the card, and voice logging.
+1. Use a long run in airplane mode as the first real test: alarms with the screen locked, the watch mirroring them, the card, and voice logging.
 2. Tune from real use: card wording, alarm reliability, battery.
 3. Open questions from the spec (section 7): aid station import, learning stop time and night factor, course changes mid-race, water sources for desert races.

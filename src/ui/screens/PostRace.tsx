@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { buildProfile } from '../../engine/course';
 import { parseGpx } from '../../engine/gpx';
-import { completedSections, goalPlan, logFor, nutrientsOf, sortedStations } from '../../engine/race';
+import { completedSections, fuelingSummary, goalPlan, logFor, nutrientsOf, sortedStations } from '../../engine/race';
+import { fmtFluid } from '../../engine/units';
 import { formatDayClock, formatDuration } from '../../engine/time';
 import type { Race } from '../../engine/types';
 import { download } from '../../state/device';
@@ -101,6 +102,7 @@ export function PostRace({ raceId }: { raceId: string }) {
     };
   }, [track]);
   const timeline = useMemo(() => buildTimeline(race, trackMile), [race, trackMile]);
+  const timedOnly = !track && (st[st.length - 1]?.mile ?? 0) < 0.1;
 
   const rows = race.sections.map((sec, i) => {
     const c = done.find((d) => d.index === i);
@@ -167,6 +169,8 @@ export function PostRace({ raceId }: { raceId: string }) {
           Race mode
         </button>
       </header>
+
+      <FuelingCard race={race} />
 
       <Section title="Export">
         <div className="row wrap gap">
@@ -273,7 +277,7 @@ export function PostRace({ raceId }: { raceId: string }) {
             {timeline.map((e, i) => (
               <li key={i} className={`tl tl-${e.kind}`}>
                 <span className="tl-time">{formatDayClock(e.time, race.timezone)}</span>
-                <span className="tl-mile">{e.mile !== undefined ? `mi ${(u === 'metric' ? e.mile * 1.609344 : e.mile).toFixed(1)}` : ''}</span>
+                <span className="tl-mile">{e.mile !== undefined && timedOnly === false ? `mi ${(u === 'metric' ? e.mile * 1.609344 : e.mile).toFixed(1)}` : ''}</span>
                 <span className="tl-detail">
                   <b>{e.kind.replace('_', ' ')}</b> {e.detail}
                 </span>
@@ -298,5 +302,67 @@ export function PostRace({ raceId }: { raceId: string }) {
         </Section>
       )}
     </main>
+  );
+}
+
+function FuelingCard({ race }: { race: Race }) {
+  const f = fuelingSummary(race);
+  if (!f) return null;
+  const u = race.units.system;
+  const pct = (a: number, t: number) => (t > 0 ? Math.round((a / t) * 100) : 0);
+  const tone = (p: number) => (p >= 90 ? 'ok' : p >= 70 ? 'warn' : 'bad');
+  const rows = [
+    { label: 'Carbs', got: `${Math.round(f.perHour.carbsG)} g/h`, want: `${f.target.carbsG} g/h`, p: pct(f.perHour.carbsG, f.target.carbsG) },
+    { label: 'Fluid', got: `${fmtFluid(f.perHour.fluidMl, u)}/h`, want: `${fmtFluid(f.target.fluidMl, u)}/h`, p: pct(f.perHour.fluidMl, f.target.fluidMl) },
+    { label: 'Sodium', got: `${Math.round(f.perHour.sodiumMg)} mg/h`, want: `${f.target.sodiumMg} mg/h`, p: pct(f.perHour.sodiumMg, f.target.sodiumMg) },
+  ];
+  const skipped = f.alarms.reduce((a, x) => a + x.skipped, 0);
+  const done = f.alarms.reduce((a, x) => a + x.done, 0);
+  return (
+    <Section title="Fueling">
+      <p className="muted small">
+        {formatDuration(f.movingHours * 60)} moving{f.stopMin >= 1 ? `, ${formatDuration(f.stopMin)} stopped` : ''}. Logged intake per moving hour against your targets.
+      </p>
+      {f.logged && f.movingHours < 1 / 6 ? (
+        <p>Too short to compare per hour. Logged: {Math.round(f.total.carbsG)} g carbs, {fmtFluid(f.total.fluidMl, u)} fluid, {Math.round(f.total.sodiumMg)} mg sodium.</p>
+      ) : !f.logged ? (
+        <Empty>Nothing logged. Answer alarms with Done or Skip, or use Quick log, and this fills in.</Empty>
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th></th>
+                  <th>Logged</th>
+                  <th>Target</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.label}>
+                    <td>
+                      <b>{r.label}</b>
+                    </td>
+                    <td>{r.got}</td>
+                    <td>{r.want}</td>
+                    <td>
+                      <Badge tone={tone(r.p)}>{r.p}%</Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Alarms: {done} done, {skipped} skipped
+            {skipped ? ` (${f.alarms.filter((a) => a.skipped).map((a) => `${a.skipped} ${a.kind}`).join(', ')})` : ''}.
+            {f.feelingBad ? ` Feeling bad marked ${f.feelingBad} time${f.feelingBad > 1 ? 's' : ''}.` : ''}
+          </p>
+          <p className="muted small">Only what you logged counts. Food eaten without a tap is not in here.</p>
+        </>
+      )}
+    </Section>
   );
 }

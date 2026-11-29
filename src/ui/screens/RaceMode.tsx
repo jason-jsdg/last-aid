@@ -79,12 +79,12 @@ export function RaceMode({ raceId }: { raceId: string }) {
       {ph.kind === 'sleeping' && <Sleeping race={race} index={ph.index} sleepStart={ph.sleepStart} />}
       {ph.kind === 'finished' && (
         <section className="panel center">
-          <h2 className="huge">Finished</h2>
+          <h2 className="huge">{race.kind === 'long_run' ? 'Run done' : 'Finished'}</h2>
           <p>
             {formatClock(ph.finishedAt, race.timezone)}, {formatDuration((ph.finishedAt - (logFor(race, st[0].id)?.departedAt ?? race.start)) / 60000)} total.
           </p>
           <button className="btn btn-primary btn-lg" onClick={() => go(`/race/${raceId}/post`)}>
-            Review and export
+            {race.kind === 'long_run' ? 'How did fueling go?' : 'Review and export'}
           </button>
         </section>
       )}
@@ -121,7 +121,8 @@ export function RaceMode({ raceId }: { raceId: string }) {
 function PreStart({ race, now }: { race: Race; now: number }) {
   const startRace = useStore((s) => s.startRace);
   const update = useStore((s) => s.update);
-  const departAt = Math.max(now, race.start);
+  const isRun = race.kind === 'long_run';
+  const departAt = isRun ? now : Math.max(now, race.start);
   const card = useMemo(() => buildCard(race, 0, departAt), [race, departAt]);
   const checks = race.cardChecks?.stationId === sortedStations(race)[0].id ? race.cardChecks.keys : [];
   const toggle = (k: string) =>
@@ -132,19 +133,23 @@ function PreStart({ race, now }: { race: Race; now: number }) {
   return (
     <>
       <section className="panel center">
-        <p className="muted">Start {formatClock(race.start, race.timezone)}. Pack from the card, then tap Start when the gun goes.</p>
+        <p className="muted">
+          {isRun
+            ? 'Pack from the card, then tap Start when you head out.'
+            : `Start ${formatClock(race.start, race.timezone)}. Pack from the card, then tap Start when the gun goes.`}
+        </p>
         <button
           className="btn btn-xl btn-primary"
           onClick={() => {
             const early = (race.start - Date.now()) / 60000;
-            if (early > 30 && !confirm(`The race is scheduled for ${formatClock(race.start, race.timezone)}, ${formatDuration(early)} from now. Start now anyway (for a training run test)?`)) return;
+            if (!isRun && early > 30 && !confirm(`The race is scheduled for ${formatClock(race.start, race.timezone)}, ${formatDuration(early)} from now. Start now anyway? To practice without touching race-day data, go back and Duplicate the race first.`)) return;
             startRace(race.id);
             const r = useStore.getState().races[race.id];
             const next = sortedStations(r)[1];
-            speak(`Race started. First stop ${next.name}. Alarms are on.`);
+            speak(`${isRun ? 'Run' : 'Race'} started. ${isRun && r.stations.length === 2 ? '' : `First stop ${next.name}. `}Alarms are on.`);
           }}
         >
-          Start race
+          {isRun ? 'Start run' : 'Start race'}
         </button>
       </section>
       {card && <CardView race={race} card={card} checked={checks} onToggle={toggle} />}
@@ -155,6 +160,8 @@ function PreStart({ race, now }: { race: Race; now: number }) {
 function Moving({ race, now, fromIndex, departedAt }: { race: Race; now: number; fromIndex: number; departedAt: number }) {
   const arrive = useStore((s) => s.arrive);
   const passThrough = useStore((s) => s.passThrough);
+  const finishNow = useStore((s) => s.finishNow);
+  const isRun = race.kind === 'long_run';
   const st = sortedStations(race);
   const from = st[fromIndex];
   const next = st[fromIndex + 1];
@@ -183,7 +190,13 @@ function Moving({ race, now, fromIndex, departedAt }: { race: Race; now: number;
         <div className="muted">Heading to</div>
         <h2 className="huge">{next.name}</h2>
         <div className="big-line">
-          mile {next.mile.toFixed(1)} · {fmtDist(section.miles, race.units.system)}
+          {section.miles > 0 ? (
+            <>
+              mile {next.mile.toFixed(1)} · {fmtDist(section.miles, race.units.system)}
+            </>
+          ) : (
+            <>planned {formatDuration(section.goalMinutesOverride ?? 0)}</>
+          )}
         </div>
         <div className="stats">
           <div>
@@ -212,9 +225,16 @@ function Moving({ race, now, fromIndex, departedAt }: { race: Race; now: number;
           I&rsquo;m here
         </button>
         <div className="row gap wrap center-row">
-          <button className="btn btn-sm" onClick={() => confirm(`Pass through ${next.name} without stopping?`) && passThrough(race.id)}>
-            Pass through without stopping
-          </button>
+          {fromIndex + 1 < st.length - 1 && (
+            <button className="btn btn-sm" onClick={() => confirm(`Pass through ${next.name} without stopping?`) && passThrough(race.id)}>
+              {isRun ? 'Skip this refill' : 'Pass through without stopping'}
+            </button>
+          )}
+          {isRun && (
+            <button className="btn btn-sm" onClick={() => confirm('End the run now?') && (finishNow(race.id), speak('Run done. Nice work.'))}>
+              End run
+            </button>
+          )}
         </div>
         {bal.tracked && bal.movingHours > 0.5 && (
           <p className="muted small">

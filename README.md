@@ -16,7 +16,7 @@ npm run build      # production build into dist/ (static files, host anywhere)
 npm run preview    # serve the build, service worker included
 ```
 
-Tap **Load demo race** to try a made-up 100-mile course with aid stations, cutoffs and a 30-hour goal.
+Tap **+ Long run** to practice race-day fueling on a training run: pick a duration, optional refill stops, and go. Tap **Load demo race** to try a made-up 100-mile course with aid stations, cutoffs and a 30-hour goal.
 
 ## What's in it
 

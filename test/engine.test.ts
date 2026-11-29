@@ -498,3 +498,74 @@ describe('plan anchoring', () => {
     expect(Math.abs(card.deltaMin!)).toBeLessThan(60);
   });
 });
+
+describe('long runs for practice', () => {
+  const start = Date.UTC(2026, 4, 2, 13);
+  it('plans a timed run with refill stops and sizes supplies per stop', async () => {
+    const { createLongRun } = await import('../src/engine/longrun');
+    const r = createLongRun({ start, durationMin: 240, refillEveryMin: 120, timezone: 'America/Phoenix' });
+    expect(r.kind).toBe('long_run');
+    expect(r.stations.map((s) => s.name)).toEqual(['Start', 'Refill 1', 'Finish']);
+    const card = buildCard(r, 0, start)!;
+    expect(card.prediction.likelyMin).toBeCloseTo(120, 6);
+    expect(card.headline).toBe('Refill 1, planned 2h00');
+    // 70 g/h × 2h × 1.2 slow = 168 g of carbs
+    expect(card.supplies.needed.carbsG).toBeCloseTo(168, 6);
+    expect(card.take.find((t) => t.key === 'water')?.reason).toMatch(/until your next refill/);
+  });
+  it('uses distance and climb when given', async () => {
+    const { createLongRun } = await import('../src/engine/longrun');
+    const r = createLongRun({ start, durationMin: 180, distanceMi: 18, gainFt: 3000 });
+    expect(r.sections).toHaveLength(1);
+    expect(r.sections[0].miles).toBe(18);
+    expect(buildCard(r, 0, start)!.prediction.likelyMin).toBeCloseTo(180, 6);
+  });
+  it('copies food, targets and alarms from a template', async () => {
+    const { createLongRun } = await import('../src/engine/longrun');
+    const t = newRace();
+    t.targets.carbsGPerH = 95;
+    t.foods = t.foods.slice(0, 1);
+    const r = createLongRun({ start, durationMin: 120, template: t });
+    expect(r.targets.carbsGPerH).toBe(95);
+    expect(r.foods).toHaveLength(1);
+    r.foods[0].name = 'changed';
+    expect(t.foods[0].name).not.toBe('changed');
+  });
+  it('compares actual time against the plan on timed runs', async () => {
+    const { createLongRun } = await import('../src/engine/longrun');
+    const r = createLongRun({ start, durationMin: 360, refillEveryMin: 120 });
+    const st = sortedStations(r);
+    r.stationLogs.push({ stationId: st[0].id, arrivedAt: start, departedAt: start, source: 'tap' });
+    // first 2h block took 2h30 (25% slower)
+    r.stationLogs.push({ stationId: st[1].id, arrivedAt: start + 150 * MIN, source: 'tap' });
+    const card = buildCard(r, 1, start + 155 * MIN, start + 150 * MIN)!;
+    // one completed section: 1/3 actual (150) + 2/3 plan (120) = 130
+    expect(card.prediction.likelyMin).toBeCloseTo(130, 6);
+  });
+});
+
+describe('fueling summary', () => {
+  it('compares whole-run intake per hour with targets, including a run ended early', async () => {
+    const { createLongRun } = await import('../src/engine/longrun');
+    const start = Date.UTC(2026, 4, 2, 13);
+    const r = createLongRun({ start, durationMin: 240, refillEveryMin: 120 });
+    r.targets = { carbsGPerH: 80, fluidMlPerH: 500, sodiumMgPerH: 400, bands: [] };
+    const st = sortedStations(r);
+    r.stationLogs.push({ stationId: st[0].id, arrivedAt: start, departedAt: start, source: 'tap' });
+    r.stationLogs.push({ stationId: st[1].id, arrivedAt: start + 2 * HOUR, departedAt: start + 2 * HOUR + 10 * MIN, source: 'tap' });
+    // ended early at 3h10 total, so 3h moving
+    r.stationLogs.push({ stationId: st[2].id, arrivedAt: start + 3 * HOUR + 10 * MIN, source: 'tap' });
+    r.intake.push(
+      { id: '1', time: start + 30 * MIN, quantity: 2, source: 'alarm', status: 'done', alarmKind: 'carbs', carbsG: 120 },
+      { id: '2', time: start + 60 * MIN, quantity: 2, source: 'alarm', status: 'skipped', alarmKind: 'carbs', carbsG: 120 },
+      { id: '3', time: start + 90 * MIN, quantity: 1, source: 'alarm', status: 'done', alarmKind: 'fluid', fluidMl: 900 },
+    );
+    const s = (await import('../src/engine/race')).fuelingSummary(r, start + 10 * HOUR)!;
+    expect(s.movingHours).toBeCloseTo(3, 6);
+    expect(s.stopMin).toBeCloseTo(10, 6);
+    expect(s.perHour.carbsG).toBeCloseTo(40, 6);
+    expect(s.perHour.fluidMl).toBeCloseTo(300, 6);
+    expect(s.target.carbsG).toBe(80);
+    expect(s.alarms.find((a) => a.kind === 'carbs')).toEqual({ kind: 'carbs', done: 1, skipped: 1 });
+  });
+});

@@ -58,6 +58,8 @@ export interface Section {
   gainOverrideFt?: number;
   lossOverrideFt?: number;
   highPointOverrideFt?: number;
+  /** timed sections (long runs with no distance): effort-miles to use instead of distance and climb */
+  effortMilesOverride?: number;
 }
 
 export interface FoodItem {
@@ -230,6 +232,8 @@ export interface UnitSettings {
 
 export interface Race {
   id: string;
+  /** 'long_run' is a quick practice run planned by time; missing means race */
+  kind?: 'race' | 'long_run';
   name: string;
   /** epoch ms */
   start: number;

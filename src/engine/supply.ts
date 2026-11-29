@@ -167,8 +167,9 @@ export function planSupplies(args: {
       rationAfterHours = Math.floor((capacityMl / rates.fluidMlPerH) * 2) / 2;
     }
   }
-  const dryNote =
-    dryMiles + EPS < args.sectionMiles ? `longest dry stretch is ${fmtMi(dryMiles)}` : `next water is ${fmtMi(dryMiles)}`;
+  const dryNote = args.sectionMiles <= 0
+    ? 'until your next refill'
+    : dryMiles + EPS < args.sectionMiles ? `longest dry stretch is ${fmtMi(dryMiles)}` : `next water is ${fmtMi(dryMiles)}`;
   const waterReason = fillEverything
     ? shortMl > 0
       ? `Fill everything. This is ${fmtL(shortMl)} short of the slow case. Ration after hour ${rationAfterHours}.`

@@ -38,6 +38,8 @@ interface AppState {
   arrive: (id: string, at?: number, source?: StationLog['source']) => void;
   leave: (id: string, at?: number) => void;
   passThrough: (id: string, at?: number) => void;
+  /** end now (a long run cut short): logs arrival at the finish */
+  finishNow: (id: string, at?: number) => void;
   sleep: (id: string, wakeInMin?: number, at?: number) => void;
   wake: (id: string, at?: number) => void;
   logIntake: (id: string, entries: Omit<IntakeLog, 'id'>[]) => void;
@@ -162,6 +164,14 @@ export const useStore = create<AppState>()(
         s.arrive(id, at);
         s.leave(id, at);
       },
+      finishNow: (id, at = Date.now()) =>
+        getState().act(id, 'End run', (r) => {
+          const st = sortedStations(r);
+          const fin = st[st.length - 1];
+          if (!fin) return r;
+          const withLeave = r.stationLogs.map((l) => (l.arrivedAt !== undefined && l.departedAt === undefined && l.stationId !== fin.id ? { ...l, departedAt: at } : l));
+          return { ...upsertLog({ ...r, stationLogs: withLeave }, fin.id, (l) => ({ ...l, arrivedAt: at, source: 'tap' })), wakeAt: undefined };
+        }),
       sleep: (id, wakeInMin, at = Date.now()) =>
         getState().act(id, 'Sleeping', (r) => {
           const ph = getPhase(r);

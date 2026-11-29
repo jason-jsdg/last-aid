@@ -23,5 +23,6 @@ export function sectionEffortMiles(
   s: Section,
   cfg: Pick<PredictionSettings, 'ftPerEffortMile' | 'descentFtPerEffortMile'>,
 ): number {
+  if (s.effortMilesOverride !== undefined) return s.effortMilesOverride;
   return effortMiles(s.miles, sectionGain(s), sectionLoss(s), cfg);
 }

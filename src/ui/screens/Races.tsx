@@ -1,6 +1,6 @@
 import { getPhase, sortedStations } from '../../engine/race';
 import { demoRace } from '../../engine/setup';
-import { formatDayClock } from '../../engine/time';
+import { formatDayClock, formatDuration } from '../../engine/time';
 import { fmtDist } from '../../engine/units';
 import { useStore } from '../../state/store';
 import { Badge, Empty } from '../kit';
@@ -29,6 +29,9 @@ export function Races() {
         <button className="btn btn-primary" onClick={() => go(`/race/${createRace()}/setup/course`)}>
           + New race
         </button>
+        <button className="btn btn-primary" onClick={() => go('/longrun')}>
+          + Long run
+        </button>
         <button className="btn" onClick={() => go(`/race/${createRace(demoRace())}/setup/course`)}>
           Load demo race
         </button>
@@ -36,7 +39,7 @@ export function Races() {
 
       {list.length === 0 && (
         <Empty>
-          No races yet. Start a new race and import its GPX, or load the demo race to see how the Aid Station Card works.
+          No races yet. Start a long run to practice your fueling, set up a race from its GPX, or load the demo race to see how the Aid Station Card works.
         </Empty>
       )}
 
@@ -46,7 +49,9 @@ export function Races() {
           const st = sortedStations(r);
           const total = st.length ? st[st.length - 1].mile : 0;
           const status =
-            ph.kind === 'not_started' ? (
+            r.kind === 'long_run' && ph.kind === 'finished' ? (
+              <Badge tone="ok">Done</Badge>
+            ) : ph.kind === 'not_started' ? (
               <Badge>Planned</Badge>
             ) : ph.kind === 'finished' ? (
               <Badge tone="ok">Finished</Badge>
@@ -58,7 +63,11 @@ export function Races() {
               <button className="race-main" onClick={() => go(ph.kind === 'not_started' ? `/race/${r.id}/setup/course` : ph.kind === 'finished' ? `/race/${r.id}/post` : `/race/${r.id}/run`)}>
                 <div className="race-name">{r.name}</div>
                 <div className="race-meta">
-                  {formatDayClock(r.start, r.timezone)} · {fmtDist(total, r.units.system)} · {st.length} stations {status}
+                  {r.kind === 'long_run' ? (
+                    <>Long run · {formatDayClock(r.start, r.timezone)} · {formatDuration(r.sections.reduce((a, s) => a + (s.goalMinutesOverride ?? 0), 0))}{total >= 1 ? ` · ${fmtDist(total, r.units.system)}` : ''} {status}</>
+                  ) : (
+                    <>{formatDayClock(r.start, r.timezone)} · {fmtDist(total, r.units.system)} · {st.length} stations {status}</>
+                  )}
                 </div>
               </button>
               <div className="row gap small">
