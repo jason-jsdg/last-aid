@@ -1,10 +1,13 @@
 # Deploy
 
-Last Aid is a static site served by a Cloudflare Worker (assets only, no database), the same way as the coaching app. It is served at `https://last-aid.<your-subdomain>.workers.dev`.
+Last Aid is a static app served by a Cloudflare Worker (no database), on the same account as the coaching app. Live at https://last-aid.jasongarcia.workers.dev.
+
+`npm run deploy` builds `dist/`, then `scripts/bundle-worker.mjs` packs those files into `build/worker.js`, which serves them. We bundle instead of using Workers static assets because the asset upload step fails behind the Claude Code cloud proxy (it swaps the upload's own auth for the saved token, giving a 401).
 
 ## Needs
 
 - A Cloudflare API token with **Workers Scripts Write** and **Account Settings Read**.
+- Token: "Last Aid deploy" (Edit Cloudflare Workers template), expires Feb 27, 2027.
 - In a Claude Code cloud session: save the token on the environment (environment menu, Edit, Network secrets, host `api.cloudflare.com`), or as the `CLOUDFLARE_API_TOKEN` environment variable plus `api.cloudflare.com` in allowed hosts. Start a new session afterwards.
 - On a laptop: `npx wrangler login` instead of a token.
 
@@ -19,5 +22,6 @@ Open the `workers.dev` URL it prints, then on the phone: open it once while onli
 
 ## Notes
 
-- `public/_headers` stops `sw.js` from being cached, so phones pick up new versions on the next online open.
+- The Worker sends `no-cache` for everything except hashed files in `/assets/`, so phones pick up new versions on the next online open.
+- In a cloud session, run wrangler with `CLOUDFLARE_API_TOKEN=proxy-injected` (the proxy swaps in the real token).
 - No data leaves the phone. The URL is public, but each visitor only sees races stored on their own device.
