@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { uid } from '../../engine/defaults';
+import { caloriesFromMacros, extraElectrolytes, foodNutrients, NUTRIENTS, type NutrientKey } from '../../engine/nutrients';
 import type { FoodItem, Race, TempBand } from '../../engine/types';
 import { fmtFluid, fmtTemp } from '../../engine/units';
 import { useStore } from '../../state/store';
@@ -72,67 +74,122 @@ export function FoodTab({ race }: { race: Race }) {
         </div>
       </Section>
 
-      <Section
-        title="My food"
-        actions={
-          <button
-            className="btn btn-sm btn-primary"
-            onClick={() =>
-              update(race.id, (r) => ({
-                ...r,
-                foods: [...r.foods, { id: uid('food'), name: 'New item', calories: 0, carbsG: 0, sodiumMg: 0, fluidMl: 0, carbShare: 0, sodiumSupplement: false, aliases: [], quickLog: true }],
-              }))
-            }
-          >
-            + Add food
-          </button>
-        }
-      >
-        <p className="muted small">
-          <b>Carb share</b> sets how the carb need is split across items when packing. Gel 3 and Tailwind 1 means about three quarters of carbs from gels.
-          Items with 0 are not auto-packed but count if they are left in your pack. A <b>sodium supplement</b> tops up whatever sodium the other items
-          don&rsquo;t cover. Fluid per serving counts toward your carry capacity.
-        </p>
-        <div className="food-list">
-          {race.foods.map((f) => (
-            <div key={f.id} className="food-edit">
-              <div className="station-row">
-                <input className="grow" aria-label="Food name" value={f.name} onChange={(e) => setFood(f.id, { name: e.target.value })} />
-                <button className="btn btn-sm btn-danger" aria-label={`Remove ${f.name}`} onClick={() => confirm(`Remove ${f.name}?`) && update(race.id, (r) => ({ ...r, foods: r.foods.filter((x) => x.id !== f.id) }))}>
-                  ✕
-                </button>
-              </div>
-              <div className="grid6">
-                <Field label="Calories">
-                  <NumInput value={f.calories} digits={0} onChange={(v) => setFood(f.id, { calories: v ?? 0 })} />
-                </Field>
-                <Field label="Carbs (g)">
-                  <NumInput value={f.carbsG} digits={1} onChange={(v) => setFood(f.id, { carbsG: v ?? 0 })} />
-                </Field>
-                <Field label="Sodium (mg)">
-                  <NumInput value={f.sodiumMg} digits={0} onChange={(v) => setFood(f.id, { sodiumMg: v ?? 0 })} />
-                </Field>
-                <Field label="Fluid (ml)">
-                  <NumInput value={f.fluidMl} digits={0} onChange={(v) => setFood(f.id, { fluidMl: v ?? 0 })} />
-                </Field>
-                <Field label="Carb share">
-                  <NumInput value={f.carbShare} digits={1} onChange={(v) => setFood(f.id, { carbShare: Math.max(0, v ?? 0) })} />
-                </Field>
-                <Field label="Spoken names" hint="For voice logging">
-                  <input
-                    defaultValue={f.aliases.join(', ')}
-                    onBlur={(e) => setFood(f.id, { aliases: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })}
-                  />
-                </Field>
-              </div>
-              <div className="row wrap gap">
-                <Toggle checked={f.sodiumSupplement} onChange={(v) => setFood(f.id, { sodiumSupplement: v })} label="Sodium supplement" />
-                <Toggle checked={f.quickLog} onChange={(v) => setFood(f.id, { quickLog: v })} label="Quick-log button" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </Section>
+      <FoodList race={race} setFood={setFood} />
     </>
+  );
+}
+
+
+function blankFood(): FoodItem {
+  return { id: uid('food'), name: 'New food', serving: '1 serving', calories: 0, carbsG: 0, sodiumMg: 0, fluidMl: 0, carbShare: 1, sodiumSupplement: false, aliases: [], quickLog: true };
+}
+
+/** One line per food: what a serving gives at a glance. */
+function foodSummary(f: FoodItem): string {
+  const parts = [`${Math.round(f.calories)} kcal`, `${f.carbsG} g carbs`];
+  if (f.fatG) parts.push(`${f.fatG} g fat`);
+  if (f.proteinG) parts.push(`${f.proteinG} g protein`);
+  if (f.sodiumMg) parts.push(`${f.sodiumMg} mg sodium`);
+  const extra = extraElectrolytes(foodNutrients(f));
+  if (extra) parts.push(extra);
+  if (f.fluidMl) parts.push(`${f.fluidMl} ml`);
+  return parts.join(' · ');
+}
+
+export function FoodList({ race, setFood }: { race: Race; setFood: (id: string, p: Partial<FoodItem>) => void }) {
+  const update = useStore((s) => s.update);
+  const [open, setOpen] = useState<string>();
+  return (
+    <Section
+      title="My food"
+      actions={
+        <button
+          className="btn btn-sm btn-primary"
+          onClick={() => {
+            const f = blankFood();
+            update(race.id, (r) => ({ ...r, foods: [...r.foods, f] }));
+            setOpen(f.id);
+          }}
+        >
+          + Add food
+        </button>
+      }
+    >
+      <p className="muted small">Tap a food to edit it. Enter what one serving has, from the label. Leave anything you don&rsquo;t know empty.</p>
+      <ul className="food-rows">
+        {race.foods.map((f) => (
+          <li key={f.id} className={open === f.id ? 'open' : ''}>
+            <button className="food-row" onClick={() => setOpen(open === f.id ? undefined : f.id)} aria-expanded={open === f.id}>
+              <span>
+                <b>{f.name}</b>
+                {f.serving && <span className="muted"> · {f.serving}</span>}
+              </span>
+              <span className="muted small">{foodSummary(f)}</span>
+            </button>
+            {open === f.id && <FoodEditor food={f} onChange={(p) => setFood(f.id, p)} onDelete={() => confirm(`Remove ${f.name}?`) && update(race.id, (r) => ({ ...r, foods: r.foods.filter((x) => x.id !== f.id) }))} />}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function FoodEditor({ food: f, onChange, onDelete }: { food: FoodItem; onChange: (p: Partial<FoodItem>) => void; onDelete: () => void }) {
+  const num = (key: NutrientKey) => (
+    <NumInput
+      ariaLabel={NUTRIENTS.find((n) => n.key === key)!.label}
+      value={f[key as keyof FoodItem] as number | undefined}
+      digits={1}
+      onChange={(v) => onChange({ [key]: key === 'calories' || key === 'carbsG' || key === 'sodiumMg' || key === 'fluidMl' ? (v ?? 0) : v } as Partial<FoodItem>)}
+    />
+  );
+  const group = (g: 'macros' | 'electrolytes') =>
+    NUTRIENTS.filter((n) => n.group === g).map((n) => (
+      <Field key={n.key} label={`${n.label} (${n.unit})`}>
+        {num(n.key)}
+      </Field>
+    ));
+  const fromMacros = caloriesFromMacros(f);
+  return (
+    <div className="food-editor">
+      <div className="grid2">
+        <Field label="Name">
+          <input value={f.name} onChange={(e) => onChange({ name: e.target.value })} />
+        </Field>
+        <Field label="One serving is" hint="e.g. 1 packet, 2 chews, 500 ml bottle">
+          <input value={f.serving ?? ''} onChange={(e) => onChange({ serving: e.target.value })} />
+        </Field>
+      </div>
+      <h3>Energy and macros</h3>
+      <div className="grid4">
+        <Field label="Calories (kcal)" hint={fromMacros && Math.round(f.calories) !== fromMacros ? <button className="link" onClick={() => onChange({ calories: fromMacros })}>Use {fromMacros} from macros</button> : undefined}>
+          {num('calories')}
+        </Field>
+        {group('macros')}
+      </div>
+      <h3>Electrolytes</h3>
+      <div className="grid4">{group('electrolytes')}</div>
+      <h3>Fluid</h3>
+      <div className="grid4">
+        <Field label="Fluid (ml)" hint="Only for drinks, e.g. a mixed bottle">
+          {num('fluidMl')}
+        </Field>
+      </div>
+      <h3>How Last Aid uses it</h3>
+      <Toggle checked={f.carbShare > 0} onChange={(v) => onChange({ carbShare: v ? 1 : 0 })} label="Pack it for carbs (on for new foods; off for salt caps and water)" />
+      {f.carbShare > 0 && (
+        <Field label="Share of carbs" hint="Relative to your other carb foods: 3 for a main gel, 1 for a drink mix.">
+          <NumInput value={f.carbShare} digits={1} onChange={(v) => onChange({ carbShare: Math.max(0.1, v ?? 1) })} />
+        </Field>
+      )}
+      <Toggle checked={f.sodiumSupplement} onChange={(v) => onChange({ sodiumSupplement: v })} label="Use it to top up sodium (salt caps, electrolyte tabs)" />
+      <Toggle checked={f.quickLog} onChange={(v) => onChange({ quickLog: v })} label="Show as a Quick log button" />
+      <Field label="Spoken names" hint="Other words you say for it, for voice logging. Separate with commas.">
+        <input defaultValue={f.aliases.join(', ')} onBlur={(e) => onChange({ aliases: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
+      </Field>
+      <button className="btn btn-sm btn-danger" onClick={onDelete}>
+        Remove {f.name}
+      </button>
+    </div>
   );
 }

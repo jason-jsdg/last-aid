@@ -13,6 +13,7 @@ import { fmtDist, fmtElev, fmtGain } from '../../engine/units';
 import { useRace, useStore } from '../../state/store';
 import { DateTimeInput, Field, HMMInput, NumInput, Toggle } from '../kit';
 import { go } from '../router';
+import { FoodList } from '../setup/FoodTab';
 
 const STEPS = ['Course', 'Start and pace', 'Fuel', 'Your plan'];
 
@@ -320,11 +321,7 @@ function FuelStep({ race }: { race: Race }) {
         )}
         <p className="muted small">Estimates from rules of thumb, shown with the reason on every card. Not medical advice.</p>
       </section>
-      <section className="panel">
-        <h2>Your food</h2>
-        <p>{race.foods.map((f) => f.name).join(' · ')}</p>
-        <p className="muted small">Edit your food list any time under Adjust, Food + targets.</p>
-      </section>
+      <FoodList race={race} setFood={(id, p) => update(race.id, (r) => ({ ...r, foods: r.foods.map((f) => (f.id === id ? { ...f, ...p } : f)) }))} />
     </>
   );
 }

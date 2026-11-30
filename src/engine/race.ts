@@ -2,6 +2,7 @@
 
 import { sectionHighPoint } from './course';
 import { sectionEffortMiles } from './effort';
+import { addNutrients, foodNutrients, zeroNutrients, type Nutrients } from './nutrients';
 import { adjustedRates, type AdjustedRates, type SectionConditions } from './conditions';
 import { estimateTemps, gearFor, type GearLine } from './gear';
 import { buildGoalPlan, type GoalPlan } from './plan';
@@ -121,22 +122,16 @@ export interface IntakeBalance {
   tracked: boolean;
 }
 
-export function nutrientsOf(log: IntakeLog, foods: FoodItem[]): { carbsG: number; fluidMl: number; sodiumMg: number; calories: number } {
+/** Nutrients in one intake entry. Alarm entries carry their own carb/fluid/sodium dose; anything else comes from the food. */
+export function nutrientsOf(log: IntakeLog, foods: FoodItem[]): Nutrients {
   const f = log.foodItemId ? foods.find((x) => x.id === log.foodItemId) : undefined;
-  if (log.carbsG !== undefined || log.sodiumMg !== undefined || log.fluidMl !== undefined) {
-    return {
-      carbsG: log.carbsG ?? 0,
-      fluidMl: log.fluidMl ?? 0,
-      sodiumMg: log.sodiumMg ?? 0,
-      calories: f ? f.calories * log.quantity : (log.carbsG ?? 0) * 4,
-    };
-  }
-  return {
-    carbsG: (f?.carbsG ?? 0) * log.quantity,
-    fluidMl: (f?.fluidMl ?? 0) * log.quantity + (log.waterMl ?? 0),
-    sodiumMg: (f?.sodiumMg ?? 0) * log.quantity,
-    calories: (f?.calories ?? 0) * log.quantity,
-  };
+  const n = foodNutrients(f, log.quantity);
+  n.fluidMl += log.waterMl ?? 0;
+  if (log.carbsG !== undefined) n.carbsG = log.carbsG;
+  if (log.fluidMl !== undefined) n.fluidMl = log.fluidMl;
+  if (log.sodiumMg !== undefined) n.sodiumMg = log.sodiumMg;
+  if (!f) n.calories = n.carbsG * 4;
+  return n;
 }
 
 export function intakeBalance(race: Race, until: number): IntakeBalance {
@@ -417,8 +412,8 @@ export interface FuelingSummary {
   endedAt: number;
   movingHours: number;
   stopMin: number;
-  perHour: { carbsG: number; fluidMl: number; sodiumMg: number; calories: number };
-  total: { carbsG: number; fluidMl: number; sodiumMg: number; calories: number };
+  perHour: Nutrients;
+  total: Nutrients;
   target: { carbsG: number; fluidMl: number; sodiumMg: number };
   alarms: { kind: 'carbs' | 'fluid' | 'sodium'; done: number; skipped: number }[];
   feelingBad: number;
@@ -440,7 +435,7 @@ export function fuelingSummary(race: Race, now = Date.now()): FuelingSummary | u
     if (leave > l.arrivedAt) stopMin += (leave - l.arrivedAt) / MIN;
   }
   const movingHours = Math.max(0, (endedAt - startedAt) / HOUR - stopMin / 60);
-  const sum = { carbsG: 0, fluidMl: 0, sodiumMg: 0, calories: 0 };
+  let sum = zeroNutrients();
   const alarms = (['carbs', 'fluid', 'sodium'] as const).map((kind) => ({ kind, done: 0, skipped: 0 }));
   let logged = false;
   for (const l of race.intake) {
@@ -452,11 +447,7 @@ export function fuelingSummary(race: Race, now = Date.now()): FuelingSummary | u
       else a.skipped++;
     }
     if (l.status !== 'done') continue;
-    const n = nutrientsOf(l, race.foods);
-    sum.carbsG += n.carbsG;
-    sum.fluidMl += n.fluidMl;
-    sum.sodiumMg += n.sodiumMg;
-    sum.calories += n.calories;
+    sum = addNutrients(sum, nutrientsOf(l, race.foods));
   }
   const h = movingHours > 0 ? movingHours : 1;
   return {
@@ -465,7 +456,7 @@ export function fuelingSummary(race: Race, now = Date.now()): FuelingSummary | u
     movingHours,
     stopMin,
     total: sum,
-    perHour: { carbsG: sum.carbsG / h, fluidMl: sum.fluidMl / h, sodiumMg: sum.sodiumMg / h, calories: sum.calories / h },
+    perHour: Object.fromEntries(Object.entries(sum).map(([k, v]) => [k, v / h])) as Nutrients,
     target: { carbsG: race.targets.carbsGPerH, fluidMl: race.targets.fluidMlPerH, sodiumMg: race.targets.sodiumMgPerH },
     alarms,
     feelingBad: race.notes.filter((n) => n.kind === 'feeling_bad' && n.time >= startedAt && n.time <= endedAt).length,

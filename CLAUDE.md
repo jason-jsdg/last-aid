@@ -74,6 +74,11 @@ Jason Garcia is the builder and the first user: a TPM with a developer past and 
 - Conditions (`src/engine/conditions.ts`): the runner sets normal rates (about 60°F) and a profile first (sweat light/average/heavy, salty sweater, heat-sensitive stomach, which adjustments). Each section adjusts automatically for heat, sun (forecast only), humidity, cold/night, altitude above 7,000 ft and steep climbing, with reasons on the card and in Why. Rates at departure are saved on the station log and used by alarms (`currentRates`). Rule-of-thumb estimates, every adjustment can be turned off.
 - Forecasts download automatically (`src/state/forecast.ts`) when a race is within ~15 days and the phone is online; humidity and cloud cover included.
 
+## Food and nutrients (Nov 30, 2026)
+
+- Foods carry a serving label, calories, carbs, fat, protein, sodium, potassium, calcium, chloride, magnesium and fluid (`src/engine/nutrients.ts` lists them once; totals, the card's Why and Review's Fueling read from it). Calories can be filled from macros (4/9/4). Targets stay carbs, fluid and sodium; the other nutrients are tracked and shown, not targeted.
+- The food list is a compact list with a tap-to-edit form (`FoodList` in `src/ui/setup/FoodTab.tsx`), also embedded in step 3 of the guided setup.
+
 ## Current status (Nov 2026)
 
 - Phase 0 (engine and tests) and Phase 1 (offline MVP) are built, and most of Phase 2: quick log, voice logging, intake feeding back into the card, sleep mode, optional GPS arrival. Phase 3 has export, matching a recorded GPX by time, predicted vs actual, and a "Copy for AI analysis" prompt.

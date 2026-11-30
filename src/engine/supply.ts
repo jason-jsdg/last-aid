@@ -1,6 +1,7 @@
 // Supply calculation (spec 4.3). Always sized for the slow case and
 // always rounded up.
 
+import { addNutrients, extraElectrolytes, foodNutrients, zeroNutrients, type Nutrients } from './nutrients';
 import type { CarryCapacity, FoodItem, Targets } from './types';
 
 export interface Rates {
@@ -60,6 +61,8 @@ export interface WaterPlan {
 }
 
 export interface SupplyPlan {
+  /** every nutrient in the packed food (carried over + to take) */
+  pack: Nutrients;
   rates: Rates;
   slowHours: number;
   needed: { carbsG: number; fluidMl: number; sodiumMg: number };
@@ -205,7 +208,17 @@ export function planSupplies(args: {
   const sum = (k: 'carbsG' | 'sodiumMg' | 'fluidMl' | 'calories') =>
     foods.reduce((a, f) => a + (have(f.id) + (take[f.id] ?? 0)) * f[k], 0);
 
+  // Everything the packed food gives, for the Why list.
+  let pack = zeroNutrients();
+  for (const f of foods) pack = addNutrients(pack, foodNutrients(f, have(f.id) + (take[f.id] ?? 0)));
+  const macros = [`${Math.round(pack.calories)} kcal`, `${Math.round(pack.carbsG)} g carbs`];
+  if (pack.fatG >= 1) macros.push(`${Math.round(pack.fatG)} g fat`);
+  if (pack.proteinG >= 1) macros.push(`${Math.round(pack.proteinG)} g protein`);
+  const extra = extraElectrolytes(pack);
+  why.push(`Your food for this section: ${macros.join(', ')}, ${Math.round(pack.sodiumMg)} mg sodium${extra ? `, ${extra}` : ''}.`);
+
   return {
+    pack,
     rates,
     slowHours,
     needed: { carbsG: needCarbs, fluidMl: needFluid, sodiumMg: needSodium },

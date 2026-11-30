@@ -5,6 +5,7 @@ import { buildProfile } from '../../engine/course';
 import { parseGpx } from '../../engine/gpx';
 import { completedSections, fuelingSummary, goalPlan, logFor, nutrientsOf, sortedStations } from '../../engine/race';
 import { fmtFluid } from '../../engine/units';
+import { NUTRIENTS } from '../../engine/nutrients';
 import { formatDayClock, formatDuration } from '../../engine/time';
 import type { Race } from '../../engine/types';
 import { download } from '../../state/device';
@@ -372,6 +373,15 @@ function FuelingCard({ race }: { race: Race }) {
               </tbody>
             </table>
           </div>
+          {(() => {
+            const also = [
+              `${Math.round(f.perHour.calories)} kcal`,
+              ...(f.total.fatG >= 1 ? [`${Math.round(f.perHour.fatG)} g fat`] : []),
+              ...(f.total.proteinG >= 1 ? [`${Math.round(f.perHour.proteinG)} g protein`] : []),
+              ...NUTRIENTS.filter((n) => n.group === 'electrolytes' && n.key !== 'sodiumMg' && f.total[n.key] >= 1).map((n) => `${Math.round(f.perHour[n.key])} ${n.unit} ${n.label.toLowerCase()}`),
+            ];
+            return <p className="small">Also per hour: {also.join(', ')}.</p>;
+          })()}
           <p>
             Alarms: {done} done, {skipped} skipped
             {skipped ? ` (${f.alarms.filter((a) => a.skipped).map((a) => `${a.skipped} ${a.kind}`).join(', ')})` : ''}.

@@ -65,9 +65,17 @@ export interface Section {
 export interface FoodItem {
   id: string;
   name: string;
+  /** what one serving is, e.g. "1 packet" or "500 ml bottle" */
+  serving?: string;
   calories: number;
   carbsG: number;
+  fatG?: number;
+  proteinG?: number;
   sodiumMg: number;
+  potassiumMg?: number;
+  calciumMg?: number;
+  chlorideMg?: number;
+  magnesiumMg?: number;
   fluidMl: number;
   /** relative weight of how much of the carb need this item covers; 0 = not auto-packed for carbs */
   carbShare: number;

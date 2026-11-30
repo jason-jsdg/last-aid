@@ -1275,3 +1275,50 @@ input.short {
   color: var(--warn);
   font-weight: 600;
 }
+
+/* Food list */
+.food-rows {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.food-rows li {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 8px;
+  background: var(--panel-2);
+}
+.food-rows li.open {
+  border-color: var(--accent);
+}
+.food-row {
+  all: unset;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  cursor: pointer;
+  min-height: 44px;
+}
+.food-row:focus-visible {
+  outline: 3px solid var(--accent);
+}
+.food-editor {
+  padding: 0 12px 12px;
+}
+.link {
+  all: unset;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.food-editor .grid4 {
+  grid-template-columns: 1fr 1fr;
+}
+@media (min-width: 820px) {
+  .food-editor .grid4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
