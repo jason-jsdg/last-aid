@@ -51,3 +51,35 @@ describe('transcribe endpoint', () => {
     expect(transcriptionPrompt([])).toContain('(none)');
   });
 });
+
+describe('key types and the health check', () => {
+  const okReply = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }));
+  it('tries Vertex AI first for AQ. keys, and falls back when one endpoint refuses', async () => {
+    const urls: string[] = [];
+    const fake = async (url: string) => {
+      urls.push(url);
+      return url.includes('aiplatform') ? new Response(JSON.stringify({ error: { message: 'API key not valid. key AQ.secret' } }), { status: 403 }) : okReply();
+    };
+    const res = await handleApi(req(ok), { GEMINI_API_KEY: 'AQ.secret' }, fake);
+    expect(res.status).toBe(200);
+    expect(urls[0]).toContain('aiplatform.googleapis.com');
+    expect(urls[1]).toContain('generativelanguage.googleapis.com');
+  });
+  it('reports a working key without exposing it', async () => {
+    const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), { GEMINI_API_KEY: 'AQ.secret' }, async () => okReply());
+    const body = await res.json();
+    expect(body).toMatchObject({ configured: true, ok: true, via: 'vertex-ai', keyType: 'service-account' });
+    expect(JSON.stringify(body)).not.toContain('AQ.secret');
+  });
+  it('reports a refused key with Google’s reason, key redacted', async () => {
+    const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), { GEMINI_API_KEY: 'AIzaKEY' }, async () => new Response(JSON.stringify({ error: { message: 'API key AIzaKEY not valid' } }), { status: 400 }));
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('***');
+    expect(JSON.stringify(body)).not.toContain('AIzaKEY');
+  });
+  it('says when no key is set', async () => {
+    const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), {}, async () => okReply());
+    expect(await res.json()).toEqual({ configured: false });
+  });
+});

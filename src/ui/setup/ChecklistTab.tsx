@@ -15,6 +15,19 @@ export function ChecklistTab({ race }: { race: Race }) {
   const [session, setSession] = useState<VoiceSession>();
   const [online, setOnline] = useState(navigator.onLine);
   const [mic, askMic] = useMic();
+  const [stt, setStt] = useState<{ ok: boolean; text: string }>();
+  const testStt = async () => {
+    setStt({ ok: false, text: 'Checking…' });
+    try {
+      const res = await fetch('./api/health', { cache: 'no-store' });
+      const b = (await res.json()) as { configured?: boolean; ok?: boolean; via?: string; status?: number; message?: string };
+      if (!b.configured) setStt({ ok: false, text: 'No key yet. Add GEMINI_API_KEY in Cloudflare (Workers & Pages, last-aid, Settings, Variables and Secrets).' });
+      else if (b.ok) setStt({ ok: true, text: `Working (${b.via === 'vertex-ai' ? 'Vertex AI' : 'Gemini API'}). Voice logs will be turned into text.` });
+      else setStt({ ok: false, text: `Google refused the key (${b.status}): ${b.message ?? 'no reason given'}` });
+    } catch {
+      setStt({ ok: false, text: navigator.onLine ? 'Couldn’t reach the Last Aid server.' : 'You’re offline. Run this test with signal.' });
+    }
+  };
 
   useEffect(() => {
     const on = () => setOnline(navigator.onLine);
@@ -125,6 +138,13 @@ export function ChecklistTab({ race }: { race: Race }) {
             Test voice
           </button>{' '}
           {auto.localVoice === false && <span className="warn-text">No on-device voice found. Download one in your phone&rsquo;s text-to-speech settings.</span>}
+        </Item>
+        <Item k="stt" title="Speech-to-text server works" autoOk={stt?.ok}>
+          <button className="btn btn-sm" onClick={testStt}>
+            Test
+          </button>
+          {stt && <p className={stt.ok ? 'ok-text small' : 'warn-text small'}>{stt.text}</p>}
+          <p className="muted small">Voice logs are turned into text by Gemini. Needs signal for the test. During a run, clips wait for signal.</p>
         </Item>
         <Item k="voiceLog" title="Voice logging works in airplane mode (optional)">
           <MicStatus state={mic} ask={askMic} />

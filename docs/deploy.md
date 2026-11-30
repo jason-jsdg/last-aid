@@ -13,7 +13,7 @@ Last Aid is a static app served by a Cloudflare Worker (no database), on the sam
 
 ## Gemini key (voice logging)
 
-Voice clips are turned into text by `/api/transcribe` in the Worker, which reads the secret `GEMINI_API_KEY`. Without it the endpoint answers 503 and voice notes wait. Add or rotate it in the Cloudflare dashboard: Workers & Pages, `last-aid`, Settings, Variables and Secrets, Add, type Secret, name `GEMINI_API_KEY`. No redeploy needed. Get a key at aistudio.google.com (API keys), and set a budget cap there.
+Voice clips are turned into text by `/api/transcribe` in the Worker, which reads the secret `GEMINI_API_KEY`. Without it the endpoint answers 503 and voice notes wait. Add or rotate it in the Cloudflare dashboard: Workers & Pages, `last-aid`, Settings, Variables and Secrets, Add, type Secret, name `GEMINI_API_KEY`. No redeploy needed. Either key type works: classic `AIza...` keys (AI Studio or Cloud Console) go to the Gemini API, newer `AQ....` service-account keys go to Vertex AI first; the Worker falls back to the other endpoint if one refuses. In Cloud Console, restrict the key to Generative Language API (and Vertex AI API for an `AQ.` key), no application restriction. Check it with Pre-race checklist, Speech-to-text server works, Test (calls `/api/health`, which never returns the key).
 
 ## Deploy
 
