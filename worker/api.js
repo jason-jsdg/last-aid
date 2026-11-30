@@ -6,7 +6,8 @@
 // Newest first. Google retires models for new accounts (2.5 Flash is closed
 // to new users as of Nov 2026), so fall back down the list on a 404. Set the
 // Worker variable GEMINI_MODEL to pin one without a code change.
-export const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash'];
+// The -latest aliases always point at Google's current Flash models.
+export const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
 export const GEMINI_MODEL = GEMINI_MODELS[0];
 const MAX_AUDIO_B64 = 3_000_000; // about 2 minutes of compressed audio
 const MAX_HINTS = 200;
@@ -49,16 +50,23 @@ function withoutThinking(payload) {
   return { ...payload, generationConfig: gen };
 }
 
-export async function callGemini(key, payload, fetchImpl = fetch, models = GEMINI_MODELS) {
+const BUSY = (status) => status === 429 || status === 500 || status === 503 || status === 504;
+
+export async function callGemini(key, payload, fetchImpl = fetch, models = GEMINI_MODELS, retryDelayMs = 1500) {
   let last = { ok: false, status: 0, message: 'no model tried' };
   for (const model of models) {
     let r = await callModel(key, model, withThinking(payload, model), fetchImpl);
+    // Overloaded: one short retry on the same model before moving on.
+    if (!r.ok && BUSY(r.status)) {
+      await new Promise((res) => setTimeout(res, retryDelayMs));
+      r = await callModel(key, model, withThinking(payload, model), fetchImpl);
+    }
     // A model that rejects the thinking setting still works without it.
     if (!r.ok && r.status === 400 && /thinking/i.test(r.message ?? '')) r = await callModel(key, model, withoutThinking(payload), fetchImpl);
     if (r.ok) return { ...r, model };
     last = { ...r, model };
-    // Only "model not available" (404) is worth trying the next model for.
-    if (r.status !== 404) return last;
+    // A retired (404) or busy model is worth trying the next one; a bad key is not.
+    if (r.status !== 404 && !BUSY(r.status)) return last;
   }
   return last;
 }
@@ -114,7 +122,7 @@ export async function handleApi(request, env, fetchImpl = fetch) {
   if (url.pathname === '/api/health') {
     // Checks the key with a tiny text call. Never returns the key.
     if (!env || !env.GEMINI_API_KEY) return json({ configured: false });
-    const r = await callGemini(env.GEMINI_API_KEY, { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 64 } }, fetchImpl, modelsFor(env));
+    const r = await callGemini(env.GEMINI_API_KEY, { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 64 } }, fetchImpl, modelsFor(env), env.RETRY_DELAY_MS ?? 1500);
     return json({ configured: true, ok: r.ok, via: r.via, model: r.model, status: r.status, keyType: env.GEMINI_API_KEY.startsWith('AQ.') ? 'service-account' : 'classic', message: r.ok ? undefined : r.message });
   }
   if (url.pathname !== '/api/transcribe') return json({ error: 'not-found' }, 404);
@@ -141,7 +149,7 @@ export async function handleApi(request, env, fetchImpl = fetch) {
   const r = await callGemini(env.GEMINI_API_KEY, {
     contents: [{ role: 'user', parts: [{ text: transcriptionPrompt(hints) }, { inlineData: { mimeType, data: audio } }] }],
     generationConfig: { temperature: 0, maxOutputTokens: 1024 },
-  }, fetchImpl, modelsFor(env));
+  }, fetchImpl, modelsFor(env), env.RETRY_DELAY_MS ?? 1500);
   if (!r.ok) {
     const status = r.status === 429 ? 429 : 502;
     return json({ error: r.status === 429 ? 'rate-limited' : 'upstream', status: r.status, message: r.message }, status);

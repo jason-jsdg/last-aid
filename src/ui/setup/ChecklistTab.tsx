@@ -23,7 +23,11 @@ export function ChecklistTab({ race }: { race: Race }) {
       const b = (await res.json()) as { configured?: boolean; ok?: boolean; via?: string; model?: string; status?: number; message?: string };
       if (!b.configured) setStt({ ok: false, text: 'No key yet. Add GEMINI_API_KEY in Cloudflare (Workers & Pages, last-aid, Settings, Variables and Secrets).' });
       else if (b.ok) setStt({ ok: true, text: `Working (${b.model ?? 'Gemini'} via ${b.via === 'vertex-ai' ? 'Vertex AI' : 'Gemini API'}). Voice logs will be turned into text.` });
-      else setStt({ ok: false, text: `Google refused the key (${b.status}): ${b.message ?? 'no reason given'}` });
+      else if (b.status === 401 || b.status === 403 || b.status === 400)
+        setStt({ ok: false, text: `Google refused the key (${b.status}): ${b.message ?? 'no reason given'}` });
+      else if (b.status === 429 || (b.status ?? 0) >= 500)
+        setStt({ ok: false, text: `Your key works, but Google is busy right now (${b.status}). Try again in a minute. Voice notes wait and retry by themselves.` });
+      else setStt({ ok: false, text: `Speech-to-text failed (${b.status}): ${b.message ?? 'no reason given'}` });
     } catch {
       setStt({ ok: false, text: navigator.onLine ? 'Couldn’t reach the Last Aid server.' : 'You’re offline. Run this test with signal.' });
     }
