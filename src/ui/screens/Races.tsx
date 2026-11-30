@@ -91,6 +91,7 @@ export function Races() {
 
       <footer className="foot">
         Targets and thresholds are yours to set. Last Aid does the math. It is not nutrition or medical advice.
+        <div className="version">Version {__APP_VERSION__}</div>
       </footer>
     </main>
   );

@@ -896,3 +896,9 @@ input.short {
   min-height: 36px;
   padding: 6px 0;
 }
+
+.version {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  opacity: 0.8;
+}

@@ -1,9 +1,20 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { execSync } from 'node:child_process';
+
+// Shown on the home screen so Jason can see which version his phone has.
+let commit = 'dev';
+try {
+  commit = execSync('git rev-parse --short HEAD').toString().trim();
+} catch {
+  /* not a git checkout */
+}
+const builtAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
 export default defineConfig({
   base: './',
+  define: { __APP_VERSION__: JSON.stringify(`${commit} · ${builtAt} UTC`) },
   plugins: [
     react(),
     VitePWA({

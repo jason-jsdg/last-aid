@@ -50,6 +50,7 @@ Jason Garcia is the builder and the first user: a TPM with a developer past and 
 
 ## Deploy
 
+- Standing rule from Jason: every change must be observable on the web app. When a change is done and checks pass, deploy it and merge to `main` in the same turn, then tell Jason the version shown at the bottom of the home screen (commit hash and build time) so he can confirm his phone has it. If a phone still shows an old version, close the app fully and reopen it with signal.
 - Live at https://last-aid.jasongarcia.workers.dev. `main` is what's deployed.
 - `npm run deploy` typechecks, tests, builds, bundles and deploys. In a Claude Code cloud session, run it as:
   ```
