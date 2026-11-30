@@ -3,7 +3,11 @@
 // audio inline + the runner's food names as spelling hints.
 // The Gemini key lives in the Worker secret GEMINI_API_KEY, never on the phone.
 
-export const GEMINI_MODEL = 'gemini-2.5-flash';
+// Newest first. Google retires models for new accounts (2.5 Flash is closed
+// to new users as of Nov 2026), so fall back down the list on a 404. Set the
+// Worker variable GEMINI_MODEL to pin one without a code change.
+export const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash'];
+export const GEMINI_MODEL = GEMINI_MODELS[0];
 const MAX_AUDIO_B64 = 3_000_000; // about 2 minutes of compressed audio
 const MAX_HINTS = 200;
 
@@ -32,13 +36,41 @@ export const ENDPOINTS = [
   { via: 'vertex-ai', url: (m) => `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent` },
 ];
 
-export async function callGemini(key, payload, fetchImpl = fetch) {
+/** Thinking settings differ by model generation; keep thinking minimal for a plain transcript. */
+function withThinking(payload, model) {
+  const gen = { ...(payload.generationConfig ?? {}) };
+  delete gen.thinkingConfig;
+  gen.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' };
+  return { ...payload, generationConfig: gen };
+}
+function withoutThinking(payload) {
+  const gen = { ...(payload.generationConfig ?? {}) };
+  delete gen.thinkingConfig;
+  return { ...payload, generationConfig: gen };
+}
+
+export async function callGemini(key, payload, fetchImpl = fetch, models = GEMINI_MODELS) {
+  let last = { ok: false, status: 0, message: 'no model tried' };
+  for (const model of models) {
+    let r = await callModel(key, model, withThinking(payload, model), fetchImpl);
+    // A model that rejects the thinking setting still works without it.
+    if (!r.ok && r.status === 400 && /thinking/i.test(r.message ?? '')) r = await callModel(key, model, withoutThinking(payload), fetchImpl);
+    if (r.ok) return { ...r, model };
+    last = { ...r, model };
+    // Only "model not available" (404) is worth trying the next model for.
+    if (r.status !== 404) return last;
+  }
+  return last;
+}
+
+async function callModel(key, model, payload, fetchImpl) {
   const order = key.startsWith('AQ.') ? [ENDPOINTS[1], ENDPOINTS[0]] : ENDPOINTS;
   let last = { ok: false, status: 0, message: 'no endpoint tried' };
+  let notFound;
   for (const ep of order) {
     let res;
     try {
-      res = await fetchImpl(ep.url(GEMINI_MODEL), {
+      res = await fetchImpl(ep.url(model), {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(payload),
@@ -56,10 +88,17 @@ export async function callGemini(key, payload, fetchImpl = fetch) {
       /* not JSON */
     }
     last = { ok: false, status: res.status, via: ep.via, message: String(message).replaceAll(key, '***').slice(0, 300) };
+    if (res.status === 404) notFound = last;
     // Rate limits and server errors won't be fixed by the other endpoint.
     if (res.status === 429 || res.status >= 500) return last;
   }
-  return last;
+  // If either endpoint said the model doesn't exist, report that so the next model is tried.
+  return notFound && last.status !== 404 && (last.status === 401 || last.status === 403) ? notFound : last;
+}
+
+export function modelsFor(env) {
+  const pinned = env && typeof env.GEMINI_MODEL === 'string' && env.GEMINI_MODEL.trim();
+  return pinned ? [pinned, ...GEMINI_MODELS.filter((m) => m !== pinned)] : GEMINI_MODELS;
 }
 
 function textOf(data) {
@@ -75,8 +114,8 @@ export async function handleApi(request, env, fetchImpl = fetch) {
   if (url.pathname === '/api/health') {
     // Checks the key with a tiny text call. Never returns the key.
     if (!env || !env.GEMINI_API_KEY) return json({ configured: false });
-    const r = await callGemini(env.GEMINI_API_KEY, { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 5, thinkingConfig: { thinkingBudget: 0 } } }, fetchImpl);
-    return json({ configured: true, ok: r.ok, via: r.via, status: r.status, keyType: env.GEMINI_API_KEY.startsWith('AQ.') ? 'service-account' : 'classic', message: r.ok ? undefined : r.message });
+    const r = await callGemini(env.GEMINI_API_KEY, { contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 64 } }, fetchImpl, modelsFor(env));
+    return json({ configured: true, ok: r.ok, via: r.via, model: r.model, status: r.status, keyType: env.GEMINI_API_KEY.startsWith('AQ.') ? 'service-account' : 'classic', message: r.ok ? undefined : r.message });
   }
   if (url.pathname !== '/api/transcribe') return json({ error: 'not-found' }, 404);
   if (request.method !== 'POST') return json({ error: 'method' }, 405);
@@ -101,8 +140,8 @@ export async function handleApi(request, env, fetchImpl = fetch) {
 
   const r = await callGemini(env.GEMINI_API_KEY, {
     contents: [{ role: 'user', parts: [{ text: transcriptionPrompt(hints) }, { inlineData: { mimeType, data: audio } }] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 256, thinkingConfig: { thinkingBudget: 0 } },
-  }, fetchImpl);
+    generationConfig: { temperature: 0, maxOutputTokens: 1024 },
+  }, fetchImpl, modelsFor(env));
   if (!r.ok) {
     const status = r.status === 429 ? 429 : 502;
     return json({ error: r.status === 429 ? 'rate-limited' : 'upstream', status: r.status, message: r.message }, status);

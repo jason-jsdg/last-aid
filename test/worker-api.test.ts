@@ -83,3 +83,44 @@ describe('key types and the health check', () => {
     expect(await res.json()).toEqual({ configured: false });
   });
 });
+
+describe('model choice', () => {
+  const okReply = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }));
+  const gone = () => new Response(JSON.stringify({ error: { message: 'This model models/x is no longer available to new users.' } }), { status: 404 });
+  it('uses gemini-3.8-flash first with a low thinking level', async () => {
+    const calls: { url: string; body: { generationConfig: { thinkingConfig?: unknown } } }[] = [];
+    await handleApi(req(ok), env, async (url: string, init: RequestInit) => {
+      calls.push({ url, body: JSON.parse(init.body as string) });
+      return okReply();
+    });
+    expect(calls[0].url).toContain('gemini-3.8-flash');
+    expect(calls[0].body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+  });
+  it('falls back to the next model when one is retired (404)', async () => {
+    const urls: string[] = [];
+    const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), env, async (url: string) => {
+      urls.push(url);
+      return url.includes('3.8') ? gone() : okReply();
+    });
+    expect(await res.json()).toMatchObject({ ok: true, model: 'gemini-2.5-flash' });
+    expect(urls.some((u) => u.includes('gemini-2.5-flash'))).toBe(true);
+  });
+  it('retries without thinking settings if a model rejects them', async () => {
+    const bodies: { generationConfig: { thinkingConfig?: unknown } }[] = [];
+    const res = await handleApi(req(ok), env, async (_url: string, init: RequestInit) => {
+      const b = JSON.parse(init.body as string);
+      bodies.push(b);
+      return b.generationConfig.thinkingConfig ? new Response(JSON.stringify({ error: { message: 'thinking_level is not supported' } }), { status: 400 }) : okReply();
+    });
+    expect(res.status).toBe(200);
+    expect(bodies.at(-1)!.generationConfig.thinkingConfig).toBeUndefined();
+  });
+  it('lets the GEMINI_MODEL variable pin a model', async () => {
+    const urls: string[] = [];
+    await handleApi(req(ok), { ...env, GEMINI_MODEL: 'gemini-9-flash' }, async (url: string) => {
+      urls.push(url);
+      return okReply();
+    });
+    expect(urls[0]).toContain('gemini-9-flash');
+  });
+});
