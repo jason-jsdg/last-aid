@@ -138,9 +138,69 @@ export interface VoiceSession {
   stop: () => Promise<{ transcript: string; audioDataUrl?: string; error?: string }>;
 }
 
+/** Brave ships the speech recognition API but blocks the service behind it, so every attempt fails. */
+export async function isBrave(): Promise<boolean> {
+  try {
+    const b = (navigator as Navigator & { brave?: { isBrave?: () => Promise<boolean> } }).brave;
+    return !!(b?.isBrave && (await b.isBrave()));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether on-device recognition is ready for English (newer Chrome-based browsers only). */
+async function localSpeechAvailable(Ctor: unknown): Promise<boolean> {
+  try {
+    const avail = (Ctor as { available?: (o: { langs: string[]; processLocally: boolean }) => Promise<string> }).available;
+    if (!avail) return false;
+    return (await avail({ langs: ['en-US'], processLocally: true })) === 'available';
+  } catch {
+    return false;
+  }
+}
+
+export interface VoiceSupport {
+  recognizer: boolean;
+  brave: boolean;
+  onDevice: boolean;
+}
+
+export async function voiceSupport(): Promise<VoiceSupport> {
+  const Ctor = speechRecognitionCtor();
+  const brave = await isBrave();
+  return { recognizer: !!Ctor && !brave, brave, onDevice: !!Ctor && !brave && (await localSpeechAvailable(Ctor)) };
+}
+
+/** Plain-language reason a voice log produced no words. */
+export function voiceErrorMessage(error: string | undefined): string {
+  switch (error) {
+    case 'brave':
+      return "Brave can't turn speech into text. Your voice note is saved to fix after the run. Use the food buttons, or open Last Aid in Chrome for voice logging.";
+    case 'not-supported':
+      return "This browser can't turn speech into text. Your voice note is saved to fix after the run.";
+    case 'no-speech':
+      return "Didn't hear any words. Hold the button, talk, then let go.";
+    case 'audio-capture':
+      return "Couldn't use the microphone. Another app may be using it. Your clip is saved if there was one.";
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return 'Speech recognition is blocked in this browser. Your voice note is saved.';
+    case 'network':
+      return 'Speech-to-text needs a connection on this phone and there is none. Your voice note is saved to fix later.';
+    case 'language-not-supported':
+      return "This phone has no offline English speech pack. Your voice note is saved. Install one in your phone's speech settings.";
+    case 'aborted':
+      return 'Voice log was cut off. Your clip is saved.';
+    default:
+      return error ? `Speech-to-text failed (${error}). Your voice note is saved.` : "Didn't catch that. Saved the audio to fix after the race.";
+  }
+}
+
 /** Start listening (and recording audio as a backup). Call stop() when the button is released. */
 export async function startVoice(): Promise<VoiceSession> {
-  const Ctor = speechRecognitionCtor();
+  const brave = await isBrave();
+  const Ctor = brave ? undefined : speechRecognitionCtor();
+  const local = Ctor ? await localSpeechAvailable(Ctor) : false;
   let transcript = '';
   let error: string | undefined;
   let ended = false;
@@ -150,19 +210,25 @@ export async function startVoice(): Promise<VoiceSession> {
   if (Ctor) {
     rec = new Ctor();
     rec.lang = 'en-US';
-    rec.interimResults = false;
+    // Interim results too, so words already heard survive letting go early.
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
     rec.continuous = true;
-    try {
-      rec.processLocally = true; // on-device where the browser supports it
-    } catch {
-      /* ignore */
+    // On-device only when the phone actually has the speech pack. Forcing it
+    // otherwise makes every attempt fail.
+    if (local) {
+      try {
+        rec.processLocally = true;
+      } catch {
+        /* ignore */
+      }
     }
     rec.onresult = (e) => {
-      transcript = Array.from(e.results)
+      const t = Array.from(e.results)
         .map((r) => r[0]?.transcript ?? '')
         .join(' ')
         .trim();
+      if (t) transcript = t;
     };
     rec.onerror = (e) => {
       error = e.error;
@@ -179,7 +245,7 @@ export async function startVoice(): Promise<VoiceSession> {
       endResolve?.();
     }
   } else {
-    error = 'not-supported';
+    error = brave ? 'brave' : 'not-supported';
     ended = true;
     endResolve?.();
   }

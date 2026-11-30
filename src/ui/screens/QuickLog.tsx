@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { confirmationText, parseIntake } from '../../engine/voice';
 import type { Race } from '../../engine/types';
-import { getPosition, micPermission, speak, speechRecognitionCtor, startVoice, vibrate, type VoiceSession } from '../../state/device';
+import { getPosition, micPermission, voiceErrorMessage, voiceSupport, type VoiceSupport, speak, startVoice, vibrate, type VoiceSession } from '../../state/device';
 import { useStore } from '../../state/store';
 import { MicStatus, useMic } from '../MicStatus';
 
@@ -12,6 +12,10 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
   const [mic, askMic, setMic] = useMic();
   const [showSteps, setShowSteps] = useState(false);
   const micBlocked = mic === 'denied' || mic === 'unsupported';
+  const [support, setSupport] = useState<VoiceSupport>();
+  useEffect(() => {
+    voiceSupport().then(setSupport);
+  }, []);
   const session = useRef<VoiceSession | undefined>(undefined);
   const quick = race.foods.filter((f) => f.quickLog);
 
@@ -43,14 +47,12 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
     setListening(false);
     if (!s) return;
     const r = await s.stop();
-    if (r.error === 'not-allowed' || r.error === 'service-not-allowed' || (!r.audioDataUrl && !r.transcript && r.error)) {
-      const now2 = await micPermission();
-      if (now2 === 'denied' || r.error === 'not-allowed') {
-        setMic('denied');
-        setShowSteps(true);
-        say('The microphone is blocked. See how to allow it.');
-        return;
-      }
+    // Only call it a microphone problem if the microphone permission really is off.
+    if (r.error === 'not-allowed' && (await micPermission()) === 'denied') {
+      setMic('denied');
+      setShowSteps(true);
+      say('The microphone is blocked. See how to allow it.');
+      return;
     }
     const parsed = parseIntake(r.transcript, race.foods);
     const now = Date.now();
@@ -62,7 +64,7 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
     }
     if (!parsed.items.length && !parsed.waterMl) {
       addNote(race.id, { time: now, kind: 'voice_unparsed', text: r.transcript || undefined, audioDataUrl: r.audioDataUrl });
-      say(r.transcript ? `Didn't match "${r.transcript}". Saved to fix after the race.` : "Didn't catch that. Saved the audio to fix after the race.");
+      say(r.transcript ? `Heard "${r.transcript}" but it didn't match your food list. Saved to fix after the race.` : voiceErrorMessage(r.error));
       return;
     }
     if (parsed.unparsed.length) {
@@ -128,7 +130,13 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
       <div id="mic-blocked">
         <MicStatus state={mic} ask={askMic} openSteps={showSteps} />
       </div>
-      {!speechRecognitionCtor() && <p className="muted small">No speech recognition in this browser. Voice notes are saved as audio for later.</p>}
+      {mic === 'granted' && support && !support.recognizer && (
+        <p className="muted small">
+          {support.brave
+            ? 'Brave can’t turn speech into text, so voice logs are saved as audio notes to fix after the run. Open Last Aid in Chrome for spoken logging.'
+            : 'No speech-to-text in this browser. Voice logs are saved as audio notes to fix after the run.'}
+        </p>
+      )}
     </section>
   );
 }
