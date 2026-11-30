@@ -1,13 +1,17 @@
 import { useRef, useState } from 'react';
 import { confirmationText, parseIntake } from '../../engine/voice';
 import type { Race } from '../../engine/types';
-import { getPosition, speak, speechRecognitionCtor, startVoice, vibrate, type VoiceSession } from '../../state/device';
+import { getPosition, micPermission, speak, speechRecognitionCtor, startVoice, vibrate, type VoiceSession } from '../../state/device';
 import { useStore } from '../../state/store';
+import { MicStatus, useMic } from '../MicStatus';
 
 export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: string) => void; bare?: boolean }) {
   const logIntake = useStore((s) => s.logIntake);
   const addNote = useStore((s) => s.addNote);
   const [listening, setListening] = useState(false);
+  const [mic, askMic, setMic] = useMic();
+  const [showSteps, setShowSteps] = useState(false);
+  const micBlocked = mic === 'denied' || mic === 'unsupported';
   const session = useRef<VoiceSession | undefined>(undefined);
   const quick = race.foods.filter((f) => f.quickLog);
 
@@ -18,6 +22,17 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
 
   const startListen = async () => {
     if (session.current) return;
+    if (micBlocked) {
+      setShowSteps(true);
+      vibrate([30, 60, 30]);
+      return;
+    }
+    if (mic === 'prompt') {
+      // Ask first; a permission dialog in the middle of a hold doesn't work.
+      const s = await askMic();
+      if (s !== 'granted') setShowSteps(true);
+      return;
+    }
     vibrate([60]);
     setListening(true);
     session.current = await startVoice();
@@ -28,6 +43,15 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
     setListening(false);
     if (!s) return;
     const r = await s.stop();
+    if (r.error === 'not-allowed' || r.error === 'service-not-allowed' || (!r.audioDataUrl && !r.transcript && r.error)) {
+      const now2 = await micPermission();
+      if (now2 === 'denied' || r.error === 'not-allowed') {
+        setMic('denied');
+        setShowSteps(true);
+        say('The microphone is blocked. See how to allow it.');
+        return;
+      }
+    }
     const parsed = parseIntake(r.transcript, race.foods);
     const now = Date.now();
     if (parsed.items.length || parsed.waterMl) {
@@ -87,7 +111,8 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
         </button>
       </div>
       <button
-        className={`btn btn-xl voice ${listening ? 'listening' : ''}`}
+        className={`btn btn-xl voice ${listening ? 'listening' : ''} ${micBlocked ? 'blocked' : ''}`}
+        aria-describedby={micBlocked ? 'mic-blocked' : undefined}
         onPointerDown={(e) => {
           e.preventDefault();
           void startListen();
@@ -98,8 +123,11 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
         onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && !e.repeat && void startListen()}
         onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && void stopListen()}
       >
-        {listening ? 'Listening… let go when done' : '🎙 Hold to say what you ate'}
+        {micBlocked ? '🎙✕ Microphone blocked' : listening ? 'Listening… let go when done' : mic === 'prompt' ? '🎙 Tap to allow the microphone' : '🎙 Hold to say what you ate'}
       </button>
+      <div id="mic-blocked">
+        <MicStatus state={mic} ask={askMic} openSteps={showSteps} />
+      </div>
       {!speechRecognitionCtor() && <p className="muted small">No speech recognition in this browser. Voice notes are saved as audio for later.</p>}
     </section>
   );

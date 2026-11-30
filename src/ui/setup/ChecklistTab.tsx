@@ -4,6 +4,7 @@ import { parseIntake } from '../../engine/voice';
 import type { Race } from '../../engine/types';
 import { isStandalone, localVoiceAvailable, notify, offlineReady, requestNotifications, speak, speechRecognitionCtor, startVoice, vibrate, type VoiceSession } from '../../state/device';
 import { useStore } from '../../state/store';
+import { MicStatus, useMic } from '../MicStatus';
 import { Badge, Section } from '../kit';
 
 export function ChecklistTab({ race }: { race: Race }) {
@@ -13,6 +14,7 @@ export function ChecklistTab({ race }: { race: Race }) {
   const [voiceText, setVoiceText] = useState<string>();
   const [session, setSession] = useState<VoiceSession>();
   const [online, setOnline] = useState(navigator.onLine);
+  const [mic, askMic] = useMic();
 
   useEffect(() => {
     const on = () => setOnline(navigator.onLine);
@@ -125,10 +127,13 @@ export function ChecklistTab({ race }: { race: Race }) {
           {auto.localVoice === false && <span className="warn-text">No on-device voice found. Download one in your phone&rsquo;s text-to-speech settings.</span>}
         </Item>
         <Item k="voiceLog" title="Voice logging works in airplane mode (optional)">
+          <MicStatus state={mic} ask={askMic} />
+          {mic === 'granted' && <p className="ok-text small">🎙 Microphone allowed.</p>}
           {speechRecognitionCtor() ? (
             <>
               <button
                 className={`btn btn-sm ${session ? 'btn-primary' : ''}`}
+                disabled={mic === 'denied' || mic === 'unsupported'}
                 onClick={async () => {
                   if (session) {
                     const r = await session.stop();

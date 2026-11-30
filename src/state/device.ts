@@ -286,3 +286,54 @@ export async function offlineReady(): Promise<boolean> {
     return false;
   }
 }
+
+// ---------- Microphone permission ----------
+export type MicState = 'granted' | 'prompt' | 'denied' | 'unsupported' | 'unknown';
+
+/** Current microphone permission, without prompting. */
+export async function micPermission(): Promise<MicState> {
+  if (!navigator.mediaDevices?.getUserMedia) return 'unsupported';
+  try {
+    const p = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
+    return p ? (p.state as MicState) : 'unknown';
+  } catch {
+    return 'unknown'; // some browsers can't query the microphone
+  }
+}
+
+/** Watch the permission so the UI updates when the runner comes back from settings. */
+export function watchMicPermission(cb: (s: MicState) => void): () => void {
+  let status: PermissionStatus | undefined;
+  let stop = false;
+  const onChange = () => status && cb(status.state as MicState);
+  const recheck = () => document.visibilityState === 'visible' && micPermission().then((s) => !stop && cb(s));
+  navigator.permissions
+    ?.query({ name: 'microphone' as PermissionName })
+    .then((s) => {
+      if (stop) return;
+      status = s;
+      s.addEventListener('change', onChange);
+    })
+    .catch(() => undefined);
+  document.addEventListener('visibilitychange', recheck);
+  return () => {
+    stop = true;
+    status?.removeEventListener('change', onChange);
+    document.removeEventListener('visibilitychange', recheck);
+  };
+}
+
+/** Ask for the microphone (shows the browser prompt when it can). */
+export async function requestMic(): Promise<MicState> {
+  if (!navigator.mediaDevices?.getUserMedia) return 'unsupported';
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach((t) => t.stop());
+    return 'granted';
+  } catch (e) {
+    const name = (e as { name?: string })?.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') return 'denied';
+    if (name === 'NotFoundError') return 'unsupported';
+    return 'denied';
+  }
+}
