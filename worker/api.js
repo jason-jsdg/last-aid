@@ -6,8 +6,11 @@
 // Newest first. Google retires models for new accounts (2.5 Flash is closed
 // to new users as of Nov 2026), so fall back down the list on a 404. Set the
 // Worker variable GEMINI_MODEL to pin one without a code change.
-// The -latest aliases always point at Google's current Flash models.
-export const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
+// Fastest first. Measured Nov 30, 2026 from the Worker: Flash-Lite answered
+// in 0.7 to 1.4 s every time while 3.8 Flash and flash-latest were 503/429 or
+// timed out. A short food log with spelling hints doesn't need a bigger model;
+// they stay as fallbacks. The -latest aliases track Google's current models.
+export const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-2.5-flash'];
 export const GEMINI_MODEL = GEMINI_MODELS[0];
 const MAX_AUDIO_B64 = 3_000_000; // about 2 minutes of compressed audio
 const MAX_HINTS = 200;
@@ -53,7 +56,7 @@ function withoutThinking(payload) {
 const BUSY = (status) => status === 429 || status === 500 || status === 503 || status === 504;
 
 // Hard limits so a slow Google never leaves the runner waiting.
-const CALL_TIMEOUT_MS = 12_000;
+const CALL_TIMEOUT_MS = 8_000;
 export const TOTAL_BUDGET_MS = 25_000;
 
 export async function callGemini(key, payload, fetchImpl = fetch, models = GEMINI_MODELS, retryDelayMs = 1500, budgetMs = TOTAL_BUDGET_MS) {
@@ -63,8 +66,8 @@ export async function callGemini(key, payload, fetchImpl = fetch, models = GEMIN
   for (const model of models) {
     if (timeLeft() < 2000) return { ...last, status: last.status || 504, message: last.message || 'Timed out waiting for Google.' };
     let r = await callModel(key, model, withThinking(payload, model), fetchImpl, timeLeft);
-    // Overloaded: one short retry on the same model before moving on.
-    if (!r.ok && BUSY(r.status) && timeLeft() > retryDelayMs + 4000) {
+    // Overloaded: one short retry, but only on the last model (otherwise the next model is faster).
+    if (!r.ok && BUSY(r.status) && model === models[models.length - 1] && timeLeft() > retryDelayMs + 4000) {
       await new Promise((res) => setTimeout(res, retryDelayMs));
       r = await callModel(key, model, withThinking(payload, model), fetchImpl, timeLeft);
     }
@@ -79,10 +82,12 @@ export async function callGemini(key, payload, fetchImpl = fetch, models = GEMIN
 }
 
 async function callModel(key, model, payload, fetchImpl, timeLeft = () => CALL_TIMEOUT_MS) {
-  const order = key.startsWith('AQ.') ? [ENDPOINTS[1], ENDPOINTS[0]] : ENDPOINTS;
+  // Gemini API first for every key type: Vertex refused the AQ. key with 403
+  // on every call. Vertex is tried only when the Gemini API refuses the key.
   let last = { ok: false, status: 0, message: 'no endpoint tried' };
   let notFound;
-  for (const ep of order) {
+  for (const ep of ENDPOINTS) {
+    if (ep !== ENDPOINTS[0] && !(last.status === 401 || last.status === 403)) break;
     const limit = Math.min(CALL_TIMEOUT_MS, timeLeft() - 500);
     if (limit < 1500) return { ok: false, status: 504, via: ep.via, message: 'Timed out waiting for Google.' };
     const ctl = new AbortController();

@@ -54,21 +54,24 @@ describe('transcribe endpoint', () => {
 
 describe('key types and the health check', () => {
   const okReply = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }));
-  it('tries Vertex AI first for AQ. keys, and falls back when one endpoint refuses', async () => {
+  it('uses the Gemini API first for every key, and Vertex AI only if the key is refused', async () => {
     const urls: string[] = [];
     const fake = async (url: string) => {
       urls.push(url);
-      return url.includes('aiplatform') ? new Response(JSON.stringify({ error: { message: 'API key not valid. key AQ.secret' } }), { status: 403 }) : okReply();
+      return url.includes('generativelanguage') ? new Response(JSON.stringify({ error: { message: 'API key not valid. key AQ.secret' } }), { status: 403 }) : okReply();
     };
     const res = await handleApi(req(ok), { GEMINI_API_KEY: 'AQ.secret' }, fake);
     expect(res.status).toBe(200);
-    expect(urls[0]).toContain('aiplatform.googleapis.com');
-    expect(urls[1]).toContain('generativelanguage.googleapis.com');
+    expect(urls[0]).toContain('generativelanguage.googleapis.com');
+    expect(urls[1]).toContain('aiplatform.googleapis.com');
+    const urls2: string[] = [];
+    await handleApi(req(ok), { GEMINI_API_KEY: 'AQ.secret' }, async (url: string) => (urls2.push(url), okReply()));
+    expect(urls2).toHaveLength(1);
   });
   it('reports a working key without exposing it', async () => {
     const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), { GEMINI_API_KEY: 'AQ.secret' }, async () => okReply());
     const body = await res.json();
-    expect(body).toMatchObject({ configured: true, ok: true, via: 'vertex-ai', keyType: 'service-account' });
+    expect(body).toMatchObject({ configured: true, ok: true, via: 'gemini-api', keyType: 'service-account' });
     expect(JSON.stringify(body)).not.toContain('AQ.secret');
   });
   it('reports a refused key with Google’s reason, key redacted', async () => {
@@ -87,23 +90,23 @@ describe('key types and the health check', () => {
 describe('model choice', () => {
   const okReply = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }));
   const gone = () => new Response(JSON.stringify({ error: { message: 'This model models/x is no longer available to new users.' } }), { status: 404 });
-  it('uses gemini-3.8-flash first with a low thinking level', async () => {
+  it('uses Flash-Lite first with a low thinking level', async () => {
     const calls: { url: string; body: { generationConfig: { thinkingConfig?: unknown } } }[] = [];
     await handleApi(req(ok), env, async (url: string, init: RequestInit) => {
       calls.push({ url, body: JSON.parse(init.body as string) });
       return okReply();
     });
-    expect(calls[0].url).toContain('gemini-3.8-flash');
+    expect(calls[0].url).toContain('gemini-flash-lite-latest');
     expect(calls[0].body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
   });
   it('falls back to the next model when one is retired (404)', async () => {
     const urls: string[] = [];
     const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), env, async (url: string) => {
       urls.push(url);
-      return url.includes('3.8') ? gone() : okReply();
+      return url.includes('flash-lite') ? gone() : okReply();
     });
-    expect(await res.json()).toMatchObject({ ok: true, model: 'gemini-flash-latest' });
-    expect(urls.some((u) => u.includes('gemini-flash-latest'))).toBe(true);
+    expect(await res.json()).toMatchObject({ ok: true, model: 'gemini-3.8-flash' });
+    expect(urls.some((u) => u.includes('gemini-3.8-flash'))).toBe(true);
   });
   it('retries without thinking settings if a model rejects them', async () => {
     const bodies: { generationConfig: { thinkingConfig?: unknown } }[] = [];
@@ -129,19 +132,19 @@ describe('busy models', () => {
   const okReply = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }));
   const busy = () => new Response(JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }), { status: 503 });
   const fast = { ...env, RETRY_DELAY_MS: 0 };
-  it('retries a busy model once, then moves to the next', async () => {
+  it('moves straight to the next model when one is busy', async () => {
     const urls: string[] = [];
     const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), fast, async (url: string) => {
       urls.push(url);
-      return url.includes('gemini-3.8-flash') ? busy() : okReply();
+      return url.includes('flash-lite') ? busy() : okReply();
     });
-    expect(await res.json()).toMatchObject({ ok: true, model: 'gemini-flash-latest' });
-    expect(urls.filter((u) => u.includes('gemini-3.8-flash')).length).toBe(2);
-  });
-  it('succeeds on the retry when the spike passes', async () => {
-    let n = 0;
-    const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), fast, async () => (n++ === 0 ? busy() : okReply()));
     expect(await res.json()).toMatchObject({ ok: true, model: 'gemini-3.8-flash' });
+    expect(urls.filter((u) => u.includes('flash-lite')).length).toBe(1);
+  });
+  it('retries the last model once when everything is busy', async () => {
+    let n = 0;
+    const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), fast, async () => (++n <= 4 ? busy() : okReply()));
+    expect(await res.json()).toMatchObject({ ok: true, model: 'gemini-2.5-flash' });
   });
   it('reports busy when every model is busy', async () => {
     const res = await handleApi(new Request('https://last-aid.example.dev/api/health'), fast, async () => busy());
@@ -153,7 +156,7 @@ describe('busy models', () => {
       urls.push(url);
       return new Response(JSON.stringify({ error: { message: 'API key not valid' } }), { status: 400 });
     });
-    expect(urls.every((u) => u.includes('gemini-3.8-flash'))).toBe(true);
+    expect(urls.every((u) => u.includes('gemini-flash-lite-latest'))).toBe(true);
   });
 });
 
