@@ -7,6 +7,7 @@ import { getPosition, speak } from '../../state/device';
 import { useStore } from '../../state/store';
 import { DateTimeInput, Field, HMMInput, NumInput, Section } from '../kit';
 import { go } from '../router';
+import { Companion, Icons } from '../Companion';
 
 const DURATIONS = [120, 180, 240, 300, 360];
 const REFILLS = [0, 60, 90, 120];
@@ -41,6 +42,15 @@ export function LongRunNew() {
       template,
     });
 
+  const startNow = () => {
+    if (!duration) return;
+    const r = build(Date.now());
+    createRace(r);
+    startRace(r.id);
+    speak('Run started. Alarms are on.');
+    go(`/race/${r.id}/run`);
+  };
+
   const preview = useMemo(() => {
     const r = build(Date.now());
     return buildCard(r, 0, Date.now());
@@ -48,11 +58,8 @@ export function LongRunNew() {
   }, [duration, distance, gain, refill, pos, template]);
 
   return (
-    <main className="page">
+    <main className="page has-companion">
       <header className="top">
-        <button className="btn btn-ghost" onClick={() => go('/')}>
-          ‹ Back
-        </button>
         <h1>Long run</h1>
       </header>
       <p className="muted">
@@ -135,13 +142,7 @@ export function LongRunNew() {
         <button
           className="btn btn-xl btn-primary"
           disabled={!duration}
-          onClick={() => {
-            const r = build(Date.now());
-            createRace(r);
-            startRace(r.id);
-            speak('Run started. Alarms are on.');
-            go(`/race/${r.id}/run`);
-          }}
+          onClick={startNow}
         >
           Start now
         </button>
@@ -163,6 +164,15 @@ export function LongRunNew() {
           </button>
         </details>
       </section>
+      <Companion
+        label="Long run"
+        sheetTitle="Long run"
+        sheet={[
+          { id: 'go', label: 'Start now', detail: duration ? `${formatDuration(duration)}${refill ? `, refill every ${formatDuration(refill)}` : ''}` : undefined, primary: true, onClick: startNow },
+          { id: 'home', label: 'Not now', detail: 'Back to the home screen.', onClick: () => go('/') },
+        ]}
+        actions={[{ id: 'home', label: 'Home', icon: Icons.home, onClick: () => go('/') }]}
+      />
     </main>
   );
 }

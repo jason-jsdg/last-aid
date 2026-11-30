@@ -18,7 +18,42 @@ export interface CompanionAction {
   destructive?: boolean;
   /** shown as "on" (e.g. Screen on) */
   active?: boolean;
+  /** a node that opens a list sheet instead of acting (Sadiga's submenu sheet) */
+  submenu?: SheetItem[];
+  onClick?: () => void;
+}
+
+export interface SheetItem {
+  id: string;
+  label: string;
+  detail?: string;
+  primary?: boolean;
+  current?: boolean;
+  destructive?: boolean;
   onClick: () => void;
+}
+
+/** Big, thumb-sized list of actions inside a sheet. */
+export function ActionList({ items, close }: { items: SheetItem[]; close: () => void }) {
+  return (
+    <ul className="action-list">
+      {items.map((it) => (
+        <li key={it.id}>
+          <button
+            className={`btn ${it.primary ? 'btn-primary btn-lg' : 'btn-lg'} ${it.current ? 'current' : ''} ${it.destructive ? 'btn-danger' : ''} full action-item`}
+            aria-current={it.current ? 'page' : undefined}
+            onClick={() => {
+              close();
+              it.onClick();
+            }}
+          >
+            <span>{it.label}</span>
+            {it.detail && <span className="action-detail">{it.detail}</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 const HOLD_MS = 330;
@@ -42,7 +77,7 @@ function loadPos(): Pos {
   } catch {
     /* storage unavailable */
   }
-  return { side: 'right', y: 8 };
+  return { side: 'right', y: -1 }; // -1 = bottom corner
 }
 function savePos(p: Pos) {
   try {
@@ -61,14 +96,15 @@ export function Companion({
   /** accessible name, e.g. "Quick log" */
   label: string;
   sheetTitle: string;
-  /** content of the tap sheet; when undefined, a tap opens the compass instead */
-  sheet?: ReactNode;
+  /** the tap sheet: primary actions; when undefined, a tap opens the compass instead */
+  sheet?: SheetItem[] | ((close: () => void) => ReactNode);
   actions: CompanionAction[];
 }) {
+  const [submenu, setSubmenu] = useState<{ title: string; items: SheetItem[] } | null>(null);
   const [pos, setPos] = useState<Pos>(loadPos);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const [pressed, setPressed] = useState(false);
-  const [open, setOpen] = useState<'none' | 'sheet' | 'radial'>('none');
+  const [open, setOpen] = useState<'none' | 'sheet' | 'radial' | 'submenu'>('none');
   const btn = useRef<HTMLButtonElement>(null);
   const g = useRef<{ x0: number; y0: number; dx: number; dy: number; timer?: number; held: boolean; moved: boolean; id: number } | null>(null);
   const [vw, setVw] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
@@ -85,7 +121,7 @@ export function Companion({
     return () => window.removeEventListener('keydown', esc);
   }, [open]);
 
-  const clampY = (y: number) => Math.min(Math.max(y, 8), vw.h - SIZE - 8);
+  const clampY = (y: number) => Math.min(Math.max(y < 0 ? vw.h - SIZE - 24 : y, 8), vw.h - SIZE - 8);
   const left = drag ? drag.x : pos.side === 'right' ? vw.w - SIZE - EDGE : EDGE;
   const top = drag ? drag.y : clampY(pos.y);
 
@@ -151,22 +187,41 @@ export function Companion({
 
   return (
     <>
-      {open === 'radial' && <Compass origin={origin} vw={vw} actions={actions} onClose={() => setOpen('none')} />}
-      {open === 'sheet' && (
+      {open === 'radial' && (
+        <Compass
+          origin={origin}
+          vw={vw}
+          actions={actions}
+          onClose={() => setOpen('none')}
+          onSubmenu={(title, items) => {
+            setSubmenu({ title, items });
+            setOpen('submenu');
+          }}
+        />
+      )}
+      {(open === 'sheet' || open === 'submenu') && (
         <div className="comp-sheet-wrap">
           <div className="comp-scrim" onPointerDown={() => setOpen('none')} />
-          <div className="comp-sheet" role="dialog" aria-label={sheetTitle}>
+          <div className="comp-sheet" role="dialog" aria-label={open === 'sheet' ? sheetTitle : submenu?.title}>
             <div className="comp-grab" aria-hidden />
             <div className="row between">
-              <h2>{sheetTitle}</h2>
+              <h2>{open === 'sheet' ? sheetTitle : submenu?.title}</h2>
               <button className="btn btn-sm" onClick={() => setOpen('none')}>
                 Close
               </button>
             </div>
-            {sheet}
-            <button className="btn btn-ghost full comp-more" onClick={() => setOpen('radial')}>
-              More actions (or hold the round button)
-            </button>
+            {open === 'submenu' && submenu ? (
+              <ActionList items={submenu.items} close={() => setOpen('none')} />
+            ) : typeof sheet === 'function' ? (
+              sheet(() => setOpen('none'))
+            ) : (
+              sheet && <ActionList items={sheet} close={() => setOpen('none')} />
+            )}
+            {open === 'sheet' && (
+              <button className="btn btn-ghost full comp-more" onClick={() => setOpen('radial')}>
+                More (or hold the round button)
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -249,7 +304,19 @@ export function layoutCompass(o: { x: number; y: number }, n: number, w: number,
   return { r, angles, centers };
 }
 
-function Compass({ origin, vw, actions, onClose }: { origin: { x: number; y: number }; vw: { w: number; h: number }; actions: CompanionAction[]; onClose: () => void }) {
+function Compass({
+  origin,
+  vw,
+  actions,
+  onClose,
+  onSubmenu,
+}: {
+  origin: { x: number; y: number };
+  vw: { w: number; h: number };
+  actions: CompanionAction[];
+  onClose: () => void;
+  onSubmenu: (title: string, items: SheetItem[]) => void;
+}) {
   // Destructive first = smallest angle = counter-clockwise-most slot.
   const items = [...actions].sort((a, b) => (a.destructive ? 0 : 1) - (b.destructive ? 0 : 1));
   const { r, angles, centers } = layoutCompass(origin, items.length, vw.w, vw.h);
@@ -286,8 +353,9 @@ function Compass({ origin, vw, actions, onClose }: { origin: { x: number; y: num
           className={`compass-node ${it.destructive ? 'destructive' : ''} ${it.active ? 'active' : ''}`}
           style={{ left: centers[i].x - NODE / 2, top: centers[i].y - NODE / 2, transitionDelay: `${i * 50}ms` }}
           onClick={() => {
-            it.onClick();
+            if (it.submenu) return onSubmenu(it.label, it.submenu);
             onClose();
+            it.onClick?.();
           }}
         >
           <span className="compass-icon" aria-hidden>
@@ -314,5 +382,13 @@ export const Icons = {
   settings: <I d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />,
   flag: <I d="M4 22V15M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />,
   chart: <I d="M3 3v18h18M7 16l4-4 4 4 5-6" />,
+  home: <I d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />,
+  list: <I d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
+  copy: <I d="M9 9h11v11H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />,
+  trash: <I d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />,
+  play: <I d="m6 3 14 9-14 9z" />,
+  upload: <I d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />,
+  info: <I d="M12 16v-4M12 8h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0" />,
+  mountain: <I d="m8 3 4 8 5-5 5 15H2z" />,
   frown: <I d="M16 16s-1.5-2-4-2-4 2-4 2M9 9h.01M15 9h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0" />,
 };

@@ -8,8 +8,7 @@ import { alarmTitle, computeAlarms } from '../../state/alarms';
 import { setWakeLock, speak, vibrate } from '../../state/device';
 import { useRace, useStore } from '../../state/store';
 import { CardView } from '../CardView';
-import { Companion, Icons, type CompanionAction } from '../Companion';
-import { DateTimeInput } from '../kit';
+import { DateTimeInput, Toggle } from '../kit';
 import { go } from '../router';
 import { QuickLog } from './QuickLog';
 
@@ -26,60 +25,6 @@ export function RaceMode({ raceId }: { raceId: string }) {
   const [showFix, setShowFix] = useState(false);
   const undoLast = useStore((s) => s.undoLast);
   const [toast, setToast] = useState<string>();
-  const passThrough = useStore((s) => s.passThrough);
-  const finishNow = useStore((s) => s.finishNow);
-  const isRun = race.kind === 'long_run';
-  const canLog = ph.kind === 'moving' || ph.kind === 'at_station';
-  const nextStation = ph.kind === 'moving' ? st[ph.fromIndex + 1] : undefined;
-
-  // The companion's compass. End is destructive, so it always sits in the same slot.
-  const actions: CompanionAction[] = [
-    {
-      id: 'undo',
-      label: 'Undo',
-      icon: Icons.undo,
-      onClick: () => {
-        const label = undoLast(raceId);
-        setToast(label ? `Undid: ${label}` : 'Nothing to undo');
-      },
-    },
-    ...(ph.kind !== 'not_started' ? [{ id: 'fix', label: 'Fix times', icon: Icons.clock, onClick: () => setShowFix(true) }] : []),
-    {
-      id: 'screen',
-      label: screenOn ? 'Screen on' : 'Screen',
-      icon: Icons.sun,
-      active: screenOn,
-      onClick: () => {
-        setScreenOn(!screenOn);
-        setToast(screenOn ? 'Screen can turn off again.' : 'Screen stays on. Uses more battery.');
-      },
-    },
-    ...(nextStation && ph.kind === 'moving' && ph.fromIndex + 1 < st.length - 1
-      ? [
-          {
-            id: 'pass',
-            label: isRun ? 'Skip refill' : 'Pass thru',
-            icon: Icons.skip,
-            onClick: () => confirm(`${isRun ? 'Skip' : 'Pass through'} ${nextStation.name} without stopping?`) && passThrough(raceId),
-          },
-        ]
-      : []),
-    ...(ph.kind === 'finished'
-      ? [{ id: 'review', label: 'Review', icon: Icons.chart, onClick: () => go(`/race/${raceId}/post`) }]
-      : []),
-    { id: 'setup', label: 'Setup', icon: Icons.settings, onClick: () => go(`/race/${raceId}/setup/course`) },
-    ...(isRun && (ph.kind === 'moving' || ph.kind === 'at_station')
-      ? [
-          {
-            id: 'end',
-            label: 'End run',
-            icon: Icons.flag,
-            destructive: true,
-            onClick: () => confirm('End the run now?') && (finishNow(raceId), speak('Run done. Nice work.')),
-          },
-        ]
-      : []),
-  ];
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 15_000);
@@ -123,6 +68,9 @@ export function RaceMode({ raceId }: { raceId: string }) {
             {ph.kind !== 'not_started' && logFor(race, st[0].id)?.departedAt !== undefined && <> · {formatDuration((now - logFor(race, st[0].id)!.departedAt!) / 60000)} elapsed</>}
           </div>
         </div>
+        <button className="btn btn-sm" onClick={() => go(`/race/${raceId}/setup/course`)}>
+          Setup
+        </button>
       </header>
 
       {ph.kind === 'not_started' && <PreStart race={race} now={now} />}
@@ -141,24 +89,26 @@ export function RaceMode({ raceId }: { raceId: string }) {
         </section>
       )}
 
-      {showFix && (
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Fix times</h2>
-            <button className="btn btn-sm" onClick={() => setShowFix(false)}>
-              Done
-            </button>
-          </div>
-          <FixTimes race={race} />
-        </section>
-      )}
+      {(ph.kind === 'moving' || ph.kind === 'at_station') && <QuickLog race={race} onToast={setToast} />}
 
-      <Companion
-        label={canLog ? 'Quick log' : 'Actions'}
-        sheetTitle="Quick log"
-        sheet={canLog ? <QuickLog race={race} onToast={setToast} bare /> : undefined}
-        actions={actions}
-      />
+      <section className="panel tools">
+        <div className="row wrap gap">
+          <button
+            className="btn"
+            onClick={() => {
+              const label = undoLast(raceId);
+              setToast(label ? `Undid: ${label}` : 'Nothing to undo');
+            }}
+          >
+            ↶ Undo last tap
+          </button>
+          <button className="btn" onClick={() => setShowFix(!showFix)} aria-expanded={showFix}>
+            Fix times
+          </button>
+          <Toggle checked={screenOn} onChange={setScreenOn} label="Keep screen on" />
+        </div>
+        {showFix && <FixTimes race={race} />}
+      </section>
       {toast && (
         <div className="toast" role="status">
           {toast}
@@ -209,6 +159,9 @@ function PreStart({ race, now }: { race: Race; now: number }) {
 
 function Moving({ race, now, fromIndex, departedAt }: { race: Race; now: number; fromIndex: number; departedAt: number }) {
   const arrive = useStore((s) => s.arrive);
+  const passThrough = useStore((s) => s.passThrough);
+  const finishNow = useStore((s) => s.finishNow);
+  const isRun = race.kind === 'long_run';
   const st = sortedStations(race);
   const from = st[fromIndex];
   const next = st[fromIndex + 1];
@@ -271,6 +224,18 @@ function Moving({ race, now, fromIndex, departedAt }: { race: Race; now: number;
         <button className="btn btn-xl btn-primary" onClick={onArrive}>
           I&rsquo;m here
         </button>
+        <div className="row gap wrap center-row">
+          {fromIndex + 1 < st.length - 1 && (
+            <button className="btn btn-sm" onClick={() => confirm(`Pass through ${next.name} without stopping?`) && passThrough(race.id)}>
+              {isRun ? 'Skip this refill' : 'Pass through without stopping'}
+            </button>
+          )}
+          {isRun && (
+            <button className="btn btn-sm" onClick={() => confirm('End the run now?') && (finishNow(race.id), speak('Run done. Nice work.'))}>
+              End run
+            </button>
+          )}
+        </div>
         {bal.tracked && bal.movingHours > 0.5 && (
           <p className="muted small">
             Logged so far: {Math.round(bal.consumed.carbsG)} of {Math.round(bal.target.carbsG)} g carbs for completed sections.

@@ -1024,7 +1024,8 @@ input.short {
   background: var(--panel);
   border-top: 1px solid var(--line);
   border-radius: 20px 20px 0 0;
-  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+  /* room so the companion (kept in front, like Sadiga) never covers the last item */
+  padding: 8px 16px calc(88px + env(safe-area-inset-bottom));
   animation: comp-rise 0.24s cubic-bezier(0.2, 0, 0, 1) both;
 }
 .comp-sheet h2 {
@@ -1146,4 +1147,35 @@ input.short {
   .compass-lines {
     transition: none;
   }
+}
+.action-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.action-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.action-detail {
+  font-size: 0.82rem;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.action-item.current {
+  border-color: var(--accent);
+}
+.has-companion {
+  padding-bottom: 110px;
+}
+.next-link {
+  margin-top: 4px;
+  text-decoration: none;
+  color: var(--accent);
+  text-align: center;
+  display: block;
 }

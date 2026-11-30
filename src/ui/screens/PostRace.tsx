@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { Companion, Icons } from '../Companion';
 import { buildProfile } from '../../engine/course';
 import { parseGpx } from '../../engine/gpx';
 import { completedSections, fuelingSummary, goalPlan, logFor, nutrientsOf, sortedStations } from '../../engine/race';
@@ -80,6 +81,8 @@ function toCsv(race: Race, ev: TimelineEvent[]): string {
 export function PostRace({ raceId }: { raceId: string }) {
   const race = useRace(raceId)!;
   const update = useStore((s) => s.update);
+  const duplicateRace = useStore((s) => s.duplicateRace);
+  const gpxRef = useRef<HTMLInputElement>(null);
   const [track, setTrack] = useState<{ times: number[]; miles: number[] } | undefined>();
   const [trackMsg, setTrackMsg] = useState<string>();
   const st = sortedStations(race);
@@ -159,30 +162,28 @@ export function PostRace({ raceId }: { raceId: string }) {
   };
 
   return (
-    <main className="page">
+    <main className="page has-companion">
       <header className="top">
-        <button className="btn btn-ghost" onClick={() => go('/')}>
-          ‹ Races
-        </button>
-        <h1 className="ellipsis">Review: {race.name}</h1>
-        <button className="btn" onClick={() => go(`/race/${raceId}/run`)}>
-          Race mode
-        </button>
+        <div className="grow">
+          <h1 className="ellipsis">{race.name}</h1>
+          <p className="sub">Review</p>
+        </div>
       </header>
 
       <FuelingCard race={race} />
-
-      <Section title="Export">
-        <div className="row wrap gap">
-          <button className="btn btn-primary" onClick={exportAll}>
-            Everything (JSON)
-          </button>
-          <button className="btn" onClick={exportCsv}>
-            Timeline (CSV)
-          </button>
-          <button
-            className="btn"
-            onClick={async () => {
+      {trackMsg && <p className="panel">{trackMsg}</p>}
+      <input ref={gpxRef} type="file" accept=".gpx,application/gpx+xml,application/xml" hidden onChange={(e) => (onTrack(e.target.files?.[0]), (e.target.value = ''))} />
+      <Companion
+        label="Export"
+        sheetTitle="Export"
+        sheet={[
+          { id: 'json', label: 'Everything (JSON)', detail: 'Plan, times, intake and notes.', primary: true, onClick: exportAll },
+          { id: 'csv', label: 'Timeline (CSV)', detail: 'One row per event, for a spreadsheet.', onClick: exportCsv },
+          {
+            id: 'ai',
+            label: 'Copy for AI analysis',
+            detail: 'A ready-made prompt with your data.',
+            onClick: async () => {
               const text = analysisPrompt();
               try {
                 await navigator.clipboard.writeText(text);
@@ -190,21 +191,17 @@ export function PostRace({ raceId }: { raceId: string }) {
               } catch {
                 download(`${race.name.replace(/\W+/g, '-')}-analysis.txt`, text, 'text/plain');
               }
-            }}
-          >
-            Copy for AI analysis
-          </button>
-          <label className="btn file-btn">
-            Match recorded GPX
-            <input type="file" accept=".gpx,application/gpx+xml,application/xml" onChange={(e) => onTrack(e.target.files?.[0])} />
-          </label>
-        </div>
-        <p className="muted small">
-          Match recorded GPX places every entry on the course by mile using your Strava or Garmin activity file. Without it, miles are estimated from
-          your arrival and departure times.
-        </p>
-        {trackMsg && <p>{trackMsg}</p>}
-      </Section>
+            },
+          },
+          { id: 'gpx', label: 'Match recorded GPX', detail: 'Place every entry by mile using your Strava or Garmin file.', onClick: () => gpxRef.current?.click() },
+        ]}
+        actions={[
+          { id: 'run', label: 'Race mode', icon: Icons.play, onClick: () => go(`/race/${raceId}/run`) },
+          { id: 'setup', label: 'Setup', icon: Icons.settings, onClick: () => go(`/race/${raceId}/setup/course`) },
+          { id: 'dup', label: 'Duplicate', icon: Icons.copy, onClick: () => go(`/race/${duplicateRace(raceId)}/setup/course`) },
+          { id: 'home', label: 'Home', icon: Icons.home, onClick: () => go('/') },
+        ]}
+      />
 
       <Section title="Sections">
         {!done.length ? (

@@ -2,19 +2,23 @@ import { getPhase, sortedStations } from '../../engine/race';
 import { demoRace } from '../../engine/setup';
 import { formatDayClock, formatDuration } from '../../engine/time';
 import { fmtDist } from '../../engine/units';
+import { useRef, useState } from 'react';
+import { migrateRace, uid } from '../../engine/defaults';
+import type { Race } from '../../engine/types';
 import { useStore } from '../../state/store';
+import { Companion, Icons } from '../Companion';
 import { Badge, Empty } from '../kit';
 import { go } from '../router';
 
 export function Races() {
   const races = useStore((s) => s.races);
   const createRace = useStore((s) => s.createRace);
-  const deleteRace = useStore((s) => s.deleteRace);
-  const duplicateRace = useStore((s) => s.duplicateRace);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [about, setAbout] = useState(false);
   const list = Object.values(races).sort((a, b) => a.start - b.start);
 
   return (
-    <main className="page">
+    <main className="page has-companion">
       <header className="top">
         <div className="brand">
           <img src="./icon.svg" alt="" width={36} height={36} />
@@ -25,21 +29,9 @@ export function Races() {
         </div>
       </header>
 
-      <div className="row wrap gap">
-        <button className="btn btn-primary" onClick={() => go(`/race/${createRace()}/setup/course`)}>
-          + New race
-        </button>
-        <button className="btn btn-primary" onClick={() => go('/longrun')}>
-          + Long run
-        </button>
-        <button className="btn" onClick={() => go(`/race/${createRace(demoRace())}/setup/course`)}>
-          Load demo race
-        </button>
-      </div>
-
       {list.length === 0 && (
         <Empty>
-          No races yet. Start a long run to practice your fueling, set up a race from its GPX, or load the demo race to see how the Aid Station Card works.
+          Nothing here yet. Tap the round button to start a long run or add a race. Hold it for the demo race and more.
         </Empty>
       )}
 
@@ -70,20 +62,6 @@ export function Races() {
                   )}
                 </div>
               </button>
-              <div className="row gap small">
-                <button className="btn btn-sm" onClick={() => go(`/race/${r.id}/setup/course`)}>Setup</button>
-                <button className="btn btn-sm" onClick={() => go(`/race/${r.id}/run`)}>Race mode</button>
-                <button className="btn btn-sm" onClick={() => go(`/race/${r.id}/post`)}>Review</button>
-                <button className="btn btn-sm" onClick={() => duplicateRace(r.id)}>Duplicate</button>
-                <button
-                  className="btn btn-sm btn-danger"
-                  onClick={() => {
-                    if (confirm(`Delete ${r.name}? This removes its plan and any race log.`)) deleteRace(r.id);
-                  }}
-                >
-                  Delete
-                </button>
-              </div>
             </li>
           );
         })}
@@ -93,6 +71,50 @@ export function Races() {
         Targets and thresholds are yours to set. Last Aid does the math. It is not nutrition or medical advice.
         <div className="version">Version {__APP_VERSION__}</div>
       </footer>
+      {about && (
+        <section className="panel">
+          <div className="panel-head">
+            <h2>About</h2>
+            <button className="btn btn-sm" onClick={() => setAbout(false)}>
+              Close
+            </button>
+          </div>
+          <p>Last Aid tells you what to carry and what to expect at every aid station, and reminds you to eat and drink. Everything stays on this phone and works with no signal.</p>
+          <p className="muted small">Version {__APP_VERSION__}</p>
+        </section>
+      )}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          try {
+            const data = JSON.parse(await f.text()) as Race;
+            if (!data || !Array.isArray(data.stations)) throw new Error('Not a Last Aid plan.');
+            const r = migrateRace({ ...data, id: uid('race'), createdAt: Date.now(), stationLogs: [], intake: [], notes: [] });
+            go(`/race/${createRace(r)}/setup/course`);
+          } catch (err) {
+            alert(err instanceof Error ? err.message : String(err));
+          }
+        }}
+      />
+      <Companion
+        label="New"
+        sheetTitle="Start something"
+        sheet={[
+          { id: 'run', label: 'Long run', detail: 'Practice your race-day fueling. Pick a duration and go.', primary: true, onClick: () => go('/longrun') },
+          { id: 'race', label: 'New race', detail: 'Import the course GPX and set up aid stations.', onClick: () => go(`/race/${createRace()}/setup/course`) },
+        ]}
+        actions={[
+          { id: 'demo', label: 'Demo race', icon: Icons.mountain, onClick: () => go(`/race/${createRace(demoRace())}/setup/course`) },
+          { id: 'import', label: 'Import', icon: Icons.upload, onClick: () => fileRef.current?.click() },
+          { id: 'about', label: 'About', icon: Icons.info, onClick: () => setAbout(true) },
+        ]}
+      />
     </main>
   );
 }

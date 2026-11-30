@@ -1,4 +1,6 @@
-import { useRace } from '../../state/store';
+import { getPhase } from '../../engine/race';
+import { useRace, useStore } from '../../state/store';
+import { Companion, Icons } from '../Companion';
 import { go } from '../router';
 import { AlarmsTab } from '../setup/AlarmsTab';
 import { ChecklistTab } from '../setup/ChecklistTab';
@@ -37,25 +39,66 @@ export function Setup({ raceId, tab }: { raceId: string; tab: string }) {
       settings: SettingsTab,
     }[tab] ?? CourseTab;
 
+  const deleteRace = useStore((s) => s.deleteRace);
+  const duplicateRace = useStore((s) => s.duplicateRace);
+  const isRun = race.kind === 'long_run';
+  const i = Math.max(0, TABS.findIndex((t) => t.id === tab));
+  const current = TABS[i];
+  const next = TABS[i + 1];
+  const started = getPhase(race).kind !== 'not_started';
+
   return (
-    <main className="page setup">
+    <main className="page setup has-companion">
       <header className="top">
-        <button className="btn btn-ghost" onClick={() => go('/')}>
-          ‹ Races
-        </button>
-        <h1 className="ellipsis">{race.name}</h1>
-        <button className="btn btn-primary" onClick={() => go(`/race/${raceId}/run`)}>
-          Race mode
-        </button>
+        <div className="grow">
+          <h1 className="ellipsis">{race.name}</h1>
+          <p className="sub">{current.label}</p>
+        </div>
       </header>
-      <nav className="tabs" aria-label="Setup sections">
-        {TABS.map((t) => (
-          <a key={t.id} href={`#/race/${raceId}/setup/${t.id}`} className={t.id === tab ? 'tab active' : 'tab'} aria-current={t.id === tab ? 'page' : undefined}>
-            {t.label}
-          </a>
-        ))}
-      </nav>
       <Tab race={race} />
+      {next && (
+        <a className="btn btn-ghost full next-link" href={`#/race/${raceId}/setup/${next.id}`}>
+          Next: {next.label} ›
+        </a>
+      )}
+      <Companion
+        label="Race actions"
+        sheetTitle={race.name}
+        sheet={[
+          {
+            id: 'run',
+            label: started ? 'Back to race mode' : isRun ? 'Go to start' : 'Race mode',
+            detail: started ? undefined : 'Pack from the card, then start when you head out.',
+            primary: true,
+            onClick: () => go(`/race/${raceId}/run`),
+          },
+          { id: 'preview', label: 'Try the card', detail: 'Pretend arrival times, nothing logged.', onClick: () => go(`/race/${raceId}/setup/preview`) },
+          { id: 'checklist', label: 'Pre-race checklist', detail: 'Airplane-mode, alarm and voice tests.', onClick: () => go(`/race/${raceId}/setup/checklist`) },
+        ]}
+        actions={[
+          {
+            id: 'sections',
+            label: 'Sections',
+            icon: Icons.list,
+            submenu: TABS.map((t) => ({ id: t.id, label: t.label, current: t.id === current.id, onClick: () => go(`/race/${raceId}/setup/${t.id}`) })),
+          },
+          { id: 'review', label: 'Review', icon: Icons.chart, onClick: () => go(`/race/${raceId}/post`) },
+          { id: 'dup', label: 'Duplicate', icon: Icons.copy, onClick: () => go(`/race/${duplicateRace(raceId)}/setup/course`) },
+          { id: 'home', label: 'Home', icon: Icons.home, onClick: () => go('/') },
+          {
+            id: 'delete',
+            label: 'Delete',
+            icon: Icons.trash,
+            destructive: true,
+            onClick: () => {
+              if (confirm(`Delete ${race.name}? This removes its plan and any race log.`)) {
+                deleteRace(raceId);
+                go('/');
+              }
+            },
+          },
+        ]}
+      />
     </main>
   );
 }
