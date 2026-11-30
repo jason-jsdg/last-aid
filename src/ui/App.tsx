@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { flushPending } from '../state/transcribe';
-import { getPhase } from '../engine/race';
+import { getPhase, isStale } from '../engine/race';
 import type { Race } from '../engine/types';
 import { alarmTitle, respond, useAlarmRunner } from '../state/alarms';
 import { stopSpeaking } from '../state/device';
@@ -19,13 +19,22 @@ export function App() {
   const races = useStore((s) => s.races);
 
   // The race in progress (if any) runs alarms on every screen.
+  // Recheck every minute so a race left running goes quiet once it's been idle for hours.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
   const active = useMemo(() => {
+    // A forgotten race (no taps for hours) stays quiet until the runner resumes it.
+    const now = Date.now();
     const live = Object.values(races).filter((r) => {
       const k = getPhase(r).kind;
-      return k === 'moving' || k === 'at_station' || k === 'sleeping';
+      return (k === 'moving' || k === 'at_station' || k === 'sleeping') && !isStale(r, now);
     });
     return live.sort((a, b) => lastTouch(b) - lastTouch(a))[0];
-  }, [races]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [races, tick]);
 
   // Voice notes recorded without signal get logged once the phone is back online.
   useEffect(() => {

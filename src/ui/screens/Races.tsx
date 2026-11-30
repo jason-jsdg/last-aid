@@ -1,4 +1,5 @@
-import { getPhase, sortedStations } from '../../engine/race';
+import { getPhase, isStale, sortedStations } from '../../engine/race';
+import { StalePrompt } from '../StalePrompt';
 import { demoRace } from '../../engine/setup';
 import { formatDayClock, formatDuration } from '../../engine/time';
 import { fmtDist } from '../../engine/units';
@@ -28,6 +29,10 @@ export function Races() {
           </div>
         </div>
       </header>
+
+      {list.filter((r) => isStale(r)).map((r) => (
+        <StalePrompt key={r.id} race={r} openOnResume />
+      ))}
 
       {list.length === 0 && (
         <Empty>

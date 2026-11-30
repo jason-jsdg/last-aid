@@ -148,16 +148,10 @@ export async function isBrave(): Promise<boolean> {
   }
 }
 
-/** Whether on-device recognition is ready for English (newer Chrome-based browsers only). */
-async function localSpeechAvailable(Ctor: unknown): Promise<boolean> {
-  try {
-    const avail = (Ctor as { available?: (o: { langs: string[]; processLocally: boolean }) => Promise<string> }).available;
-    if (!avail) return false;
-    return (await avail({ langs: ['en-US'], processLocally: true })) === 'available';
-  } catch {
-    return false;
-  }
-}
+// Note: Chrome's SpeechRecognition.available() (the on-device speech pack
+// check) crashed the whole tab in testing (Nov 30, 2026), so it is never
+// called and on-device mode is never forced. Clips the browser can't
+// transcribe go to Gemini instead.
 
 export interface VoiceSupport {
   recognizer: boolean;
@@ -168,7 +162,7 @@ export interface VoiceSupport {
 export async function voiceSupport(): Promise<VoiceSupport> {
   const Ctor = speechRecognitionCtor();
   const brave = await isBrave();
-  return { recognizer: !!Ctor && !brave, brave, onDevice: !!Ctor && !brave && (await localSpeechAvailable(Ctor)) };
+  return { recognizer: !!Ctor && !brave, brave, onDevice: false };
 }
 
 /** Plain-language reason a voice log produced no words. */
@@ -200,7 +194,6 @@ export function voiceErrorMessage(error: string | undefined): string {
 export async function startVoice(): Promise<VoiceSession> {
   const brave = await isBrave();
   const Ctor = brave ? undefined : speechRecognitionCtor();
-  const local = Ctor ? await localSpeechAvailable(Ctor) : false;
   let transcript = '';
   let error: string | undefined;
   let ended = false;
@@ -214,15 +207,6 @@ export async function startVoice(): Promise<VoiceSession> {
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     rec.continuous = true;
-    // On-device only when the phone actually has the speech pack. Forcing it
-    // otherwise makes every attempt fail.
-    if (local) {
-      try {
-        rec.processLocally = true;
-      } catch {
-        /* ignore */
-      }
-    }
     rec.onresult = (e) => {
       const t = Array.from(e.results)
         .map((r) => r[0]?.transcript ?? '')

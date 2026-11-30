@@ -569,3 +569,31 @@ describe('fueling summary', () => {
     expect(s.alarms.find((a) => a.kind === 'carbs')).toEqual({ kind: 'carbs', done: 1, skipped: 1 });
   });
 });
+
+describe('forgotten races', () => {
+  it('a race untouched for 8 hours is stale, and a tap makes it live again', async () => {
+    const { isStale } = await import('../src/engine/race');
+    const start = Date.UTC(2026, 4, 2, 13);
+    const r = demoRace(start);
+    const st = sortedStations(r);
+    expect(isStale(r, start + 100 * HOUR)).toBe(false); // not started
+    r.stationLogs.push({ stationId: st[0].id, arrivedAt: start, departedAt: start, source: 'tap' });
+    expect(isStale(r, start + 7 * HOUR)).toBe(false);
+    expect(isStale(r, start + 9 * HOUR)).toBe(true);
+    r.intake.push({ id: 'a', time: start + 8 * HOUR, quantity: 1, source: 'alarm', status: 'done', alarmKind: 'fluid', fluidMl: 200 });
+    expect(isStale(r, start + 9 * HOUR)).toBe(false);
+    r.resumedAt = start + 20 * HOUR;
+    expect(isStale(r, start + 21 * HOUR)).toBe(false);
+  });
+  it('a sleep with a wake-up alarm still ahead is not stale', async () => {
+    const { isStale } = await import('../src/engine/race');
+    const start = Date.UTC(2026, 4, 2, 13);
+    const r = demoRace(start);
+    const st = sortedStations(r);
+    r.stationLogs.push({ stationId: st[0].id, arrivedAt: start, departedAt: start, source: 'tap' });
+    r.stationLogs.push({ stationId: st[1].id, arrivedAt: start + HOUR, source: 'tap', sleeps: [{ start: start + HOUR }] });
+    r.wakeAt = start + 10 * HOUR;
+    expect(isStale(r, start + 9.5 * HOUR)).toBe(false);
+    expect(isStale(r, start + 30 * HOUR)).toBe(true);
+  });
+});

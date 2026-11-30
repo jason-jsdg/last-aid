@@ -40,6 +40,8 @@ interface AppState {
   passThrough: (id: string, at?: number) => void;
   /** end now (a long run cut short): logs arrival at the finish */
   finishNow: (id: string, at?: number) => void;
+  /** keep going with a race that looked forgotten; alarms restart from now */
+  resumeRace: (id: string, at?: number) => void;
   sleep: (id: string, wakeInMin?: number, at?: number) => void;
   wake: (id: string, at?: number) => void;
   logIntake: (id: string, entries: Omit<IntakeLog, 'id'>[]) => void;
@@ -166,6 +168,12 @@ export const useStore = create<AppState>()(
         s.arrive(id, at);
         s.leave(id, at);
       },
+      resumeRace: (id, at = Date.now()) =>
+        getState().update(id, (r) => {
+          const keys = ['carbs', 'fluid', 'sodium', 'all'] as const;
+          const lastHandled = Object.fromEntries(keys.map((k) => [k, at]));
+          return { ...r, resumedAt: at, alarmState: { lastHandled, snoozedUntil: {}, carry: {} } };
+        }),
       finishNow: (id, at = Date.now()) =>
         getState().act(id, 'End run', (r) => {
           const st = sortedStations(r);

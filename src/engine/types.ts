@@ -270,6 +270,8 @@ export interface Race {
   geofence?: { enabled: boolean; radiusM: number };
   /** wake-up alarm while sleeping, epoch ms */
   wakeAt?: number;
+  /** runner said "keep going" on a race that looked forgotten */
+  resumedAt?: number;
 }
 
 export type AlarmKey = AlarmKind | 'all';

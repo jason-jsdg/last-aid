@@ -41,6 +41,7 @@ export function Setup({ raceId, tab }: { raceId: string; tab: string }) {
 
   const deleteRace = useStore((s) => s.deleteRace);
   const duplicateRace = useStore((s) => s.duplicateRace);
+  const finishNow = useStore((s) => s.finishNow);
   const isRun = race.kind === 'long_run';
   const i = Math.max(0, TABS.findIndex((t) => t.id === tab));
   const current = TABS[i];
@@ -82,6 +83,21 @@ export function Setup({ raceId, tab }: { raceId: string; tab: string }) {
             icon: Icons.list,
             submenu: TABS.map((t) => ({ id: t.id, label: t.label, current: t.id === current.id, onClick: () => go(`/race/${raceId}/setup/${t.id}`) })),
           },
+          ...(started && getPhase(race).kind !== 'finished'
+            ? [
+                {
+                  id: 'end',
+                  label: isRun ? 'End run' : 'End race',
+                  icon: Icons.flag,
+                  onClick: () => {
+                    if (confirm(`End ${race.name} now? Alarms stop. You can still review it.`)) {
+                      finishNow(raceId);
+                      go(`/race/${raceId}/post`);
+                    }
+                  },
+                },
+              ]
+            : []),
           { id: 'review', label: 'Review', icon: Icons.chart, onClick: () => go(`/race/${raceId}/post`) },
           { id: 'dup', label: 'Duplicate', icon: Icons.copy, onClick: () => go(`/race/${duplicateRace(raceId)}/setup/course`) },
           { id: 'home', label: 'Home', icon: Icons.home, onClick: () => go('/') },

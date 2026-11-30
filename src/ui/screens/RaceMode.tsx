@@ -8,6 +8,7 @@ import { alarmTitle, computeAlarms } from '../../state/alarms';
 import { setWakeLock, speak, vibrate } from '../../state/device';
 import { useRace, useStore } from '../../state/store';
 import { CardView } from '../CardView';
+import { StalePrompt } from '../StalePrompt';
 import { DateTimeInput, Toggle } from '../kit';
 import { go } from '../router';
 import { QuickLog } from './QuickLog';
@@ -73,6 +74,7 @@ export function RaceMode({ raceId }: { raceId: string }) {
         </button>
       </header>
 
+      <StalePrompt race={race} />
       {ph.kind === 'not_started' && <PreStart race={race} now={now} />}
       {ph.kind === 'moving' && <Moving race={race} now={now} fromIndex={ph.fromIndex} departedAt={ph.departedAt} />}
       {ph.kind === 'at_station' && <AtStation race={race} now={now} index={ph.index} arrivedAt={ph.arrivedAt} />}

@@ -451,3 +451,31 @@ export function fuelingSummary(race: Race, now = Date.now()): FuelingSummary | u
     logged,
   };
 }
+
+/** Hours without any tap before a race in progress counts as forgotten. */
+export const STALE_HOURS = 8;
+
+/** Most recent thing the runner did: arrivals, departures, sleep, intake, notes, alarm answers. */
+export function lastActivity(race: Race): number {
+  const times: number[] = [race.resumedAt ?? 0];
+  for (const l of race.stationLogs) {
+    times.push(l.arrivedAt ?? 0, l.departedAt ?? 0);
+    for (const s of l.sleeps ?? []) times.push(s.start, s.end ?? 0);
+  }
+  for (const i of race.intake) times.push(i.time);
+  for (const n of race.notes) times.push(n.time);
+  for (const t of Object.values(race.alarmState?.lastHandled ?? {})) times.push(t ?? 0);
+  return Math.max(...times);
+}
+
+/**
+ * A race still marked in progress that nobody has touched for hours, like a
+ * test run that was never ended. Its alarms stay quiet until the runner
+ * says to keep going. A sleep with a wake-up alarm still ahead is not stale.
+ */
+export function isStale(race: Race, now = Date.now(), hours = STALE_HOURS): boolean {
+  const k = getPhase(race).kind;
+  if (k !== 'moving' && k !== 'at_station' && k !== 'sleeping') return false;
+  if (k === 'sleeping' && race.wakeAt !== undefined && race.wakeAt > now) return false;
+  return now - lastActivity(race) > hours * HOUR;
+}
