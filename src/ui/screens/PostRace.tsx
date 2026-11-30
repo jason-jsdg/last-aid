@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Companion, Icons } from '../Companion';
+import { resolveNote, TranscribeError, transcribeMessage } from '../../state/transcribe';
 import { buildProfile } from '../../engine/course';
 import { parseGpx } from '../../engine/gpx';
 import { completedSections, fuelingSummary, goalPlan, logFor, nutrientsOf, sortedStations } from '../../engine/race';
@@ -291,8 +292,27 @@ export function PostRace({ raceId }: { raceId: string }) {
               .filter((n) => n.audioDataUrl)
               .map((n) => (
                 <li key={n.id}>
-                  <div className="muted small">{formatDayClock(n.time, race.timezone)}{n.text ? `: heard "${n.text}"` : ''}</div>
+                  <div className="muted small">
+                    {formatDayClock(n.time, race.timezone)}
+                    {n.text ? `: heard "${n.text}"` : ''}
+                    {n.pending ? ` · waiting to be turned into text${n.error && n.error !== 'offline' ? ` (${n.error})` : ''}` : ''}
+                  </div>
                   <audio controls src={n.audioDataUrl} />
+                  {n.pending && (
+                    <button
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        try {
+                          const r = await resolveNote(useStore.getState().races[raceId], n.id);
+                          setTrackMsg(r.parsed.items.length || r.parsed.waterMl ? `Logged: ${r.transcript}` : `Heard "${r.transcript}", no food matched.`);
+                        } catch (e) {
+                          setTrackMsg(transcribeMessage(e instanceof TranscribeError ? e.code : 'network'));
+                        }
+                      }}
+                    >
+                      Try now
+                    </button>
+                  )}
                 </li>
               ))}
           </ul>

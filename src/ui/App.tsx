@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import { flushPending } from '../state/transcribe';
 import { getPhase } from '../engine/race';
 import type { Race } from '../engine/types';
 import { alarmTitle, respond, useAlarmRunner } from '../state/alarms';
@@ -25,6 +26,19 @@ export function App() {
     });
     return live.sort((a, b) => lastTouch(b) - lastTouch(a))[0];
   }, [races]);
+
+  // Voice notes recorded without signal get logged once the phone is back online.
+  useEffect(() => {
+    if (!hydrated) return;
+    void flushPending();
+    const on = () => void flushPending();
+    window.addEventListener('online', on);
+    const t = setInterval(on, 5 * 60_000);
+    return () => {
+      window.removeEventListener('online', on);
+      clearInterval(t);
+    };
+  }, [hydrated]);
 
   if (!hydrated) return <div className="loading">Loading…</div>;
 

@@ -36,7 +36,7 @@ Jason Garcia is the builder and the first user: a TPM with a developer past and 
 
 ## Rules for the code
 
-- Offline first. Nothing in race mode may need the network. The only network call in the app is the optional forecast download from Open-Meteo in setup, and it only runs when the runner taps it.
+- Offline first. Nothing in race mode may need the network. Network calls: the optional forecast download from Open-Meteo in setup (only when tapped), and voice-clip transcription through our own Worker, which waits for signal and never blocks race mode.
 - Plan for the slow case. Supplies are always sized for the slow predicted time and always rounded up. Running out is far worse than carrying an extra gel.
 - Be conservative about what is in the pack. "Still in pack" only counts doses the runner skipped or added by hand. Never assume they have more than that.
 - The runner sets the targets; the app does the math. Show defaults, but never present them as nutrition or medical advice.
@@ -64,7 +64,7 @@ Jason Garcia is the builder and the first user: a TPM with a developer past and 
 ## Platform limits (known)
 
 - Web apps cannot schedule notifications for when they are closed. Alarms fire while Last Aid is open (Android: also with the screen locked; iPhone: app in the foreground, "Keep screen on" helps). If this is not good enough in real use, the fix is a native wrapper with local notifications.
-- Voice logging uses the browser's speech recognition with on-device processing requested. Offline support varies by phone; failed clips are saved as audio.
+- Voice logging (decided Nov 30, 2026, same approach as Endurance Logger ADR-0003): every voice log is recorded. The browser's own speech-to-text is tried first where it works (Chrome; on-device only when the speech pack is ready). Otherwise the clip goes to `/api/transcribe` (`worker/api.js`), which calls `gemini-2.5-flash` with the audio inline and the runner's food names as spelling hints. The key is the Worker secret `GEMINI_API_KEY`, never on the phone. Without signal the clip waits as a pending note and is logged when the phone is back online (`src/state/transcribe.ts` `flushPending`), timed to when it was spoken. Brave blocks browser speech-to-text, so in Brave every voice log goes through Gemini.
 - Read-aloud uses system voices. The pre-race checklist warns when there is no on-device voice.
 
 ## Current status (Nov 2026)

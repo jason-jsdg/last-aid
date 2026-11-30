@@ -11,6 +11,10 @@ Last Aid is a static app served by a Cloudflare Worker (no database), on the sam
 - In a Claude Code cloud session: save the token on the environment (environment menu, Edit, Network secrets, host `api.cloudflare.com`), or as the `CLOUDFLARE_API_TOKEN` environment variable plus `api.cloudflare.com` in allowed hosts. Start a new session afterwards.
 - On a laptop: `npx wrangler login` instead of a token.
 
+## Gemini key (voice logging)
+
+Voice clips are turned into text by `/api/transcribe` in the Worker, which reads the secret `GEMINI_API_KEY`. Without it the endpoint answers 503 and voice notes wait. Add or rotate it in the Cloudflare dashboard: Workers & Pages, `last-aid`, Settings, Variables and Secrets, Add, type Secret, name `GEMINI_API_KEY`. No redeploy needed. Get a key at aistudio.google.com (API keys), and set a budget cap there.
+
 ## Deploy
 
 ```

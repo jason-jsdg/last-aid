@@ -43,7 +43,9 @@ interface AppState {
   sleep: (id: string, wakeInMin?: number, at?: number) => void;
   wake: (id: string, at?: number) => void;
   logIntake: (id: string, entries: Omit<IntakeLog, 'id'>[]) => void;
-  addNote: (id: string, note: Omit<Note, 'id'>) => void;
+  addNote: (id: string, note: Omit<Note, 'id'>) => string;
+  /** a pending voice note was transcribed: log what matched, keep the words */
+  resolveVoiceNote: (id: string, noteId: string, result: { transcript: string; entries: Omit<IntakeLog, 'id'>[]; matched: boolean } | { error: string; keepPending: boolean }) => void;
   handleAlarm: (id: string, key: AlarmKey, action: 'done' | 'skipped' | 'snooze', entries?: Omit<IntakeLog, 'id'>[], missed?: Partial<Record<AlarmKind, number>>) => void;
   resetRaceLog: (id: string) => void;
 }
@@ -193,7 +195,24 @@ export const useStore = create<AppState>()(
         }),
       logIntake: (id, entries) =>
         getState().act(id, 'Log', (r) => ({ ...r, intake: [...r.intake, ...entries.map((e) => ({ ...e, id: uid('in') }))] })),
-      addNote: (id, note) => getState().update(id, (r) => ({ ...r, notes: [...r.notes, { ...note, id: uid('note') }] })),
+      addNote: (id, note) => {
+        const noteId = uid('note');
+        getState().update(id, (r) => ({ ...r, notes: [...r.notes, { ...note, id: noteId }] }));
+        return noteId;
+      },
+      resolveVoiceNote: (id, noteId, result) =>
+        getState().update(id, (r) => {
+          const note = r.notes.find((n) => n.id === noteId);
+          if (!note) return r;
+          if ('error' in result) {
+            return { ...r, notes: r.notes.map((n) => (n.id === noteId ? { ...n, pending: result.keepPending, error: result.error } : n)) };
+          }
+          const notes = result.matched
+            ? // Logged: keep the words, drop the audio to save space on the phone.
+              r.notes.map((n) => (n.id === noteId ? { ...n, kind: 'text' as const, text: `Voice: ${result.transcript}`, audioDataUrl: undefined, pending: false, error: undefined } : n))
+            : r.notes.map((n) => (n.id === noteId ? { ...n, text: result.transcript || undefined, pending: false, error: result.transcript ? undefined : 'No words heard' } : n));
+          return { ...r, notes, intake: [...r.intake, ...result.entries.map((e) => ({ ...e, id: uid('in') }))] };
+        }),
       handleAlarm: (id, key, action, entries = [], missed = {}) =>
         getState().update(id, (r) => {
           const now = Date.now();

@@ -4,6 +4,7 @@ import type { Race } from '../../engine/types';
 import { getPosition, micPermission, voiceErrorMessage, voiceSupport, type VoiceSupport, speak, startVoice, vibrate, type VoiceSession } from '../../state/device';
 import { useStore } from '../../state/store';
 import { MicStatus, useMic } from '../MicStatus';
+import { resolveNote, TranscribeError, transcribeMessage } from '../../state/transcribe';
 
 export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: string) => void; bare?: boolean }) {
   const logIntake = useStore((s) => s.logIntake);
@@ -63,8 +64,25 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
       ]);
     }
     if (!parsed.items.length && !parsed.waterMl) {
-      addNote(race.id, { time: now, kind: 'voice_unparsed', text: r.transcript || undefined, audioDataUrl: r.audioDataUrl });
-      say(r.transcript ? `Heard "${r.transcript}" but it didn't match your food list. Saved to fix after the race.` : voiceErrorMessage(r.error));
+      if (!r.audioDataUrl) {
+        addNote(race.id, { time: now, kind: 'voice_unparsed', text: r.transcript || undefined });
+        say(r.transcript ? `Heard "${r.transcript}" but it didn't match your food list. Saved to fix after the race.` : voiceErrorMessage(r.error));
+        return;
+      }
+      // The phone couldn't make sense of it: send the clip to Gemini (Endurance Logger's path).
+      const noteId = addNote(race.id, { time: now, kind: 'voice_unparsed', audioDataUrl: r.audioDataUrl, pending: true });
+      if (!navigator.onLine) {
+        say(transcribeMessage('offline'));
+        return;
+      }
+      onToast('Turning your voice note into text…');
+      try {
+        const res = await resolveNote(useStore.getState().races[race.id], noteId);
+        if (res.parsed.items.length || res.parsed.waterMl) say(confirmationText(res.parsed, race.foods));
+        else say(res.transcript ? `Heard "${res.transcript}" but it didn't match your food list. Saved to fix after the race.` : "Didn't hear any words. Hold the button, talk, then let go.");
+      } catch (e) {
+        say(transcribeMessage(e instanceof TranscribeError ? e.code : 'network'));
+      }
       return;
     }
     if (parsed.unparsed.length) {
@@ -133,8 +151,8 @@ export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: str
       {mic === 'granted' && support && !support.recognizer && (
         <p className="muted small">
           {support.brave
-            ? 'Brave can’t turn speech into text, so voice logs are saved as audio notes to fix after the run. Open Last Aid in Chrome for spoken logging.'
-            : 'No speech-to-text in this browser. Voice logs are saved as audio notes to fix after the run.'}
+            ? 'Brave can’t turn speech into text on the phone, so voice logs go to Gemini. With no signal they wait and get logged when you’re back in range.'
+            : 'Voice logs go to Gemini for speech-to-text. With no signal they wait and get logged when you’re back in range.'}
         </p>
       )}
     </section>

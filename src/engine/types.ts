@@ -224,6 +224,10 @@ export interface Note {
   audioDataUrl?: string;
   lat?: number;
   lon?: number;
+  /** voice clip waiting to be turned into text (offline, or Gemini not reached yet) */
+  pending?: boolean;
+  /** last transcription failure, shown on Review */
+  error?: string;
 }
 
 export interface UnitSettings {

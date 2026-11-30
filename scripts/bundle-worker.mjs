@@ -34,7 +34,8 @@ for (const p of walk(DIST)) {
   files[path] = { type, body: text ? readFileSync(p, 'utf8') : readFileSync(p).toString('base64'), b64: !text };
 }
 
-const worker = `const FILES = ${JSON.stringify(files)};
+const worker = `import { handleApi } from '../worker/api.js';
+const FILES = ${JSON.stringify(files)};
 function cacheFor(path) {
   if (path.startsWith('/assets/')) return 'public, max-age=31536000, immutable';
   return 'no-cache';
@@ -47,8 +48,9 @@ function bytes(f) {
   return out;
 }
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) return handleApi(request, env);
     let path = decodeURIComponent(url.pathname);
     if (path.endsWith('/')) path += 'index.html';
     let f = FILES[path];
