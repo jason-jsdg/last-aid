@@ -2,6 +2,7 @@
 
 import { sectionHighPoint } from './course';
 import { sectionEffortMiles } from './effort';
+import { adjustedRates, type AdjustedRates, type SectionConditions } from './conditions';
 import { estimateTemps, gearFor, type GearLine } from './gear';
 import { buildGoalPlan, type GoalPlan } from './plan';
 import { currentPace, cutoffStatus, planDelta, predictSection, type CompletedSection, type CutoffStatus, type SectionPrediction } from './predict';
@@ -183,6 +184,8 @@ export interface AidStationCard {
   section: Section;
   prediction: SectionPrediction;
   supplies: SupplyPlan;
+  /** condition adjustments applied to the rates, if any */
+  adjusted?: AdjustedRates;
   gear: GearLine[];
   status: string[];
   statusLevel: 'ok' | 'warn' | 'miss';
@@ -230,7 +233,21 @@ export function buildCard(race: Race, index: number, departAt: number, arrivedAt
     lapsePer1000: race.gear.lapseRateFPer1000,
   });
   const carrying = estimateCarrying(race, index);
+  const hoursInWindow = (forecast ?? []).filter((h) => h.time + HOUR > window[0] && h.time <= window[1]);
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined);
+  const conditions: SectionConditions = {
+    dayHighF: prediction.darkFraction < 0.9 ? temps.highF : undefined,
+    lowF: temps.lowF,
+    darkFraction: prediction.darkFraction,
+    cloudPct: avg(hoursInWindow.map((h) => h.cloudPct).filter((x): x is number => x !== undefined)),
+    humidity: hoursInWindow.some((h) => h.humidity !== undefined) ? Math.max(...hoursInWindow.map((h) => h.humidity ?? 0)) : undefined,
+    highPointFt: sectionHighPoint(section),
+    gainPerMile: section.miles > 0 ? (section.gainOverrideFt ?? section.gainFt) / section.miles : 0,
+    hasForecast: temps.hasForecast,
+  };
+  const adjusted = race.conditions?.auto ? adjustedRates(race.targets, conditions, race.conditions) : undefined;
   const supplies = planSupplies({
+    rates: adjusted,
     targets: race.targets,
     highTempF: temps.highF,
     slowMin: prediction.slowMin,
@@ -297,6 +314,7 @@ export function buildCard(race: Race, index: number, departAt: number, arrivedAt
 
   // Notes
   const notes: string[] = [...supplies.warnings];
+  if (adjusted?.summary) notes.unshift(`Conditions: ${adjusted.summary}.`);
   const bal = intakeBalance(race, arrivedAt ?? departAt);
   if (bal.tracked && bal.movingHours > 1) {
     const deficit = bal.target.carbsG - bal.consumed.carbsG;
@@ -338,6 +356,7 @@ export function buildCard(race: Race, index: number, departAt: number, arrivedAt
       : 'No darkness, no night adjustment.',
     `Fast ${formatDuration(prediction.fastMin)}, likely ${formatDuration(prediction.likelyMin)}, slow ${formatDuration(prediction.slowMin)}. Supplies are sized for the slow case.`,
     ...supplies.why,
+    ...(adjusted?.adjustments.length ? [`Adjusted from your normal rates: ${adjusted.adjustments.map((a) => a.reason).join('; ')}.`] : []),
     temps.hasForecast
       ? `Forecast: ${Math.round(temps.highF!)}°F high at the station, about ${Math.round(temps.lowF!)}°F low at the high point (${race.gear.lapseRateFPer1000}°F per 1000 ft).`
       : 'No forecast for this window. Gear calls use day and night only.',
@@ -356,6 +375,7 @@ export function buildCard(race: Race, index: number, departAt: number, arrivedAt
     ...speechStatus,
     takeSpeech.length ? `Take: ${takeSpeech.join(', ')}.` : 'Nothing to add from your food list.',
     gear.length ? `Gear: ${gear.map((g) => g.item.replace('+', 'and')).join(', ')}.` : '',
+    adjusted?.summary ? `Conditions: ${adjusted.summary.replace(/\(.*\)/, '').trim()}.` : '',
     ...supplies.warnings,
   ]
     .filter(Boolean)
@@ -368,6 +388,7 @@ export function buildCard(race: Race, index: number, departAt: number, arrivedAt
     section,
     prediction,
     supplies,
+    adjusted,
     gear,
     status,
     statusLevel,
@@ -478,4 +499,14 @@ export function isStale(race: Race, now = Date.now(), hours = STALE_HOURS): bool
   if (k !== 'moving' && k !== 'at_station' && k !== 'sleeping') return false;
   if (k === 'sleeping' && race.wakeAt !== undefined && race.wakeAt > now) return false;
   return now - lastActivity(race) > hours * HOUR;
+}
+
+/** Per-hour rates for right now: the current section's adjusted rates, else the runner's normal ones. */
+export function currentRates(race: Race): { carbsGPerH: number; fluidMlPerH: number; sodiumMgPerH: number; summary?: string } {
+  const ph = getPhase(race);
+  if (ph.kind === 'moving') {
+    const r = logFor(race, sortedStations(race)[ph.fromIndex].id)?.rates;
+    if (r) return r;
+  }
+  return race.targets;
 }

@@ -307,17 +307,19 @@ export async function fetchForecast(points: { lat: number; lon: number }[], from
   const lon = points.map((p) => p.lon.toFixed(4)).join(',');
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-    `&hourly=temperature_2m,precipitation_probability&temperature_unit=fahrenheit&timezone=UTC` +
+    `&hourly=temperature_2m,precipitation_probability,relative_humidity_2m,cloud_cover&temperature_unit=fahrenheit&timezone=UTC` +
     `&start_date=${day(from)}&end_date=${day(to)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Forecast request failed (${res.status}). ${(await res.text()).slice(0, 200)}`);
   const json = await res.json();
   const list = Array.isArray(json) ? json : [json];
-  return list.map((j: { hourly: { time: string[]; temperature_2m: number[]; precipitation_probability: (number | null)[] } }) =>
+  return list.map((j: { hourly: { time: string[]; temperature_2m: number[]; precipitation_probability: (number | null)[]; relative_humidity_2m?: (number | null)[]; cloud_cover?: (number | null)[] } }) =>
     j.hourly.time.map((t, i) => ({
       time: Date.parse(t + 'Z'),
       tempF: j.hourly.temperature_2m[i],
       precipProb: j.hourly.precipitation_probability[i] ?? 0,
+      humidity: j.hourly.relative_humidity_2m?.[i] ?? undefined,
+      cloudPct: j.hourly.cloud_cover?.[i] ?? undefined,
     })),
   );
 }

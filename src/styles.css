@@ -1220,3 +1220,58 @@ input.short {
 .panel.stale h2 {
   color: var(--warn);
 }
+
+/* Guided setup */
+.steps {
+  display: flex;
+  gap: 6px;
+  margin: -6px 0 10px;
+}
+.steps span {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.steps span.on {
+  background: var(--accent);
+}
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.wizard-nav {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 10px;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+}
+.point-row {
+  border-top: 1px dashed var(--line);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.toggles-indent {
+  padding-left: 18px;
+  border-left: 2px solid var(--line);
+  margin: 4px 0 8px 10px;
+}
+.plan-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.plan-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.plan-list .cond {
+  color: var(--warn);
+  font-weight: 600;
+}

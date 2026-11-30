@@ -133,6 +133,9 @@ export const useStore = create<AppState>()(
             source: 'tap',
             packed: card ? packedFromCard(card, carrying) : undefined,
             predicted: card ? { fastMin: card.prediction.fastMin, likelyMin: card.prediction.likelyMin, slowMin: card.prediction.slowMin } : undefined,
+            rates: card
+              ? { carbsGPerH: card.supplies.rates.carbsGPerH, fluidMlPerH: card.supplies.rates.fluidMlPerH, sodiumMgPerH: card.supplies.rates.sodiumMgPerH, summary: card.adjusted?.summary }
+              : undefined,
           }));
           next = { ...next, cardChecks: undefined, packOverride: undefined };
           return freshAlarms(next);
@@ -160,6 +163,9 @@ export const useStore = create<AppState>()(
             sleeps: l.sleeps?.map((s) => (s.end === undefined ? { ...s, end: at } : s)),
             packed: card ? packedFromCard(card, carrying) : undefined,
             predicted: card ? { fastMin: card.prediction.fastMin, likelyMin: card.prediction.likelyMin, slowMin: card.prediction.slowMin } : undefined,
+            rates: card
+              ? { carbsGPerH: card.supplies.rates.carbsGPerH, fluidMlPerH: card.supplies.rates.fluidMlPerH, sodiumMgPerH: card.supplies.rates.sodiumMgPerH, summary: card.adjusted?.summary }
+              : undefined,
           }));
           return freshAlarms({ ...next, packOverride: undefined, cardChecks: undefined, wakeAt: undefined });
         }),

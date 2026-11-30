@@ -28,6 +28,9 @@ export function FoodTab({ race }: { race: Race }) {
           </Field>
         </div>
         <h3>Temperature bands</h3>
+        {race.conditions?.auto && (
+          <p className="warn-text small">Not used right now: automatic condition adjustments are on (Guided setup, step 3). Bands apply only when those are off.</p>
+        )}
         <p className="muted small">When the forecast high in a section reaches a band, its rates replace the ones above. Leave a rate empty to keep the base rate.</p>
         {race.targets.bands.map((b, i) => (
           <div key={i} className="grid4 band">

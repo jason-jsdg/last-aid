@@ -35,6 +35,7 @@ export function createLongRun(input: LongRunInput): Race {
     prediction: t ? structuredClone(t.prediction) : base.prediction,
     alarms: t ? structuredClone(t.alarms) : base.alarms,
     units: t ? structuredClone(t.units) : base.units,
+    conditions: t?.conditions ? structuredClone(t.conditions) : base.conditions,
     plan: { ...base.plan, stopMinByType: { ...base.plan.stopMinByType, water: 5 }, fadePct: 0 },
   };
 

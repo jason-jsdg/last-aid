@@ -2,6 +2,7 @@
 // per-section goals entered by hand.
 
 import { sectionEffortMiles } from './effort';
+import { cumulativeMinutes, DEFAULT_K, fitPaceModel } from './pacing';
 import type { AidStation, PlanSettings, PredictionSettings, Section } from './types';
 
 const MIN = 60_000;
@@ -49,16 +50,22 @@ export function buildGoalPlan(
   const stops = sorted.map((st, i) => stopMinutes(st, plan, i === 0 || i === sorted.length - 1));
   const totalStopMin = stops.reduce((a, b) => a + b, 0);
 
-  // Fade shape: pace(x) = p0 * (1 + fade * x / E). Weight of each section is
-  // the integral of that shape across the section's effort-miles.
+  // With pacing input (guided setup), section times follow Riegel's model
+  // T = a · E^k: weight of a section is x1^k − x0^k over cumulative
+  // effort-miles. Without it, the older linear fade shape is used.
+  const pacing = plan.pacing;
+  const model = pacing ? fitPaceModel(pacing.points, pred) : undefined;
+  const k = pacing && (model || plan.goalFinishMin !== undefined) ? (model?.k ?? DEFAULT_K) : undefined;
   const fade = Math.max(0, plan.fadePct || 0);
   const weights: number[] = [];
   let x = 0;
   for (const e of efforts) {
     const x0 = x, x1 = x + e;
-    weights.push(totalEffort > 0 ? e + (fade * (x1 * x1 - x0 * x0)) / (2 * totalEffort) : e);
+    if (k !== undefined) weights.push(x1 ** k - x0 ** k);
+    else weights.push(totalEffort > 0 ? e + (fade * (x1 * x1 - x0 * x0)) / (2 * totalEffort) : e);
     x = x1;
   }
+  const useGoal = plan.goalFinishMin !== undefined && (!pacing || pacing.mode === 'goal' || !model);
 
   const manual = sections.map((s) => s.goalMinutesOverride);
   const manualTotal = manual.reduce<number>((a, m) => a + (m ?? 0), 0);
@@ -66,10 +73,15 @@ export function buildGoalPlan(
 
   let p0: number;
   const hasManual = manual.some((m) => m !== undefined);
-  const hasGoal = plan.goalFinishMin !== undefined || hasManual;
-  if (plan.goalFinishMin !== undefined && freeWeight > 0) {
-    const movingLeft = plan.goalFinishMin - totalStopMin - manualTotal;
+  const hasGoal = useGoal || hasManual || (!!model && pacing?.mode !== 'goal');
+  if (useGoal && freeWeight > 0) {
+    const movingLeft = plan.goalFinishMin! - totalStopMin - manualTotal;
     p0 = Math.max(1, movingLeft) / freeWeight;
+  } else if (model && k !== undefined) {
+    // Results or paces: past results include their stops, so the model's time
+    // for the whole course is the predicted finish, stops included.
+    const movingLeft = cumulativeMinutes(model, totalEffort) - totalStopMin - manualTotal;
+    p0 = movingLeft > 0.3 * cumulativeMinutes(model, totalEffort) && freeWeight > 0 ? movingLeft / freeWeight : model.a;
   } else if (hasManual) {
     // Use the manual sections' own pace for the rest.
     const manualWeight = weights.reduce((a, w, i) => a + (manual[i] !== undefined ? w : 0), 0);

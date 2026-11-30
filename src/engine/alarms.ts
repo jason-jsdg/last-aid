@@ -1,6 +1,6 @@
 // Periodic intake alarm doses (spec 3.4).
 
-import { primaryCarbFood } from './race';
+import { currentRates, primaryCarbFood } from './race';
 import { alarmDose, servingsForDose } from './supply';
 import type { AlarmKind, FoodItem, Race } from './types';
 import { countOf, fmtFluid } from './units';
@@ -35,7 +35,7 @@ export function doseFor(race: Race, kind: AlarmKind, carriedOver = 0): Dose {
   const interval = intervalFor(race, kind);
   const u = race.units.system;
   if (kind === 'carbs') {
-    const amount = alarmDose(race.targets.carbsGPerH, interval, carriedOver);
+    const amount = alarmDose(currentRates(race).carbsGPerH, interval, carriedOver);
     const f = primaryCarbFood(race.foods);
     const servings = f ? servingsForDose(amount, f.carbsG) : undefined;
     const g = Math.round(amount);
@@ -50,11 +50,11 @@ export function doseFor(race: Race, kind: AlarmKind, carriedOver = 0): Dose {
     };
   }
   if (kind === 'fluid') {
-    const amount = alarmDose(race.targets.fluidMlPerH, interval, carriedOver);
+    const amount = alarmDose(currentRates(race).fluidMlPerH, interval, carriedOver);
     const ml = Math.round(amount / 25) * 25;
     return { kind, amount, unit: 'ml', text: `Drink ${fmtFluid(ml, u)}`, speech: `Drink ${ml} milliliters.` };
   }
-  const amount = alarmDose(race.targets.sodiumMgPerH, interval, carriedOver);
+  const amount = alarmDose(currentRates(race).sodiumMgPerH, interval, carriedOver);
   const f = sodiumFood(race.foods);
   const servings = f ? Math.max(1, Math.round(amount / f.sodiumMg)) : undefined;
   const mg = Math.round(amount);

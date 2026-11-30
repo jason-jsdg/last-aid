@@ -1,4 +1,5 @@
 import { DEFAULT_VIBRATION } from './alarms';
+import { DEFAULT_CONDITIONS } from './conditions';
 import type { FoodItem, Race } from './types';
 
 let counter = 0;
@@ -76,6 +77,7 @@ export function newRace(name = 'New race', start = Date.now() + 7 * 86_400_000):
       speak: true,
     },
     units: { system: 'imperial' },
+    conditions: { ...DEFAULT_CONDITIONS },
     forecasts: [],
     checklist: {},
     stationLogs: [],
@@ -97,6 +99,7 @@ export function migrateRace(r: Race): Race {
     plan: { ...d.plan, ...r.plan, stopMinByType: { ...d.plan.stopMinByType, ...r.plan?.stopMinByType } },
     alarms: { ...d.alarms, ...r.alarms },
     units: { ...d.units, ...r.units },
+    conditions: { ...DEFAULT_CONDITIONS, ...r.conditions },
     forecasts: r.forecasts ?? [],
     checklist: r.checklist ?? {},
     stationLogs: r.stationLogs ?? [],

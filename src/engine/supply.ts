@@ -92,9 +92,11 @@ export function planSupplies(args: {
   foods: FoodItem[];
   carrying: Carrying;
   capacity: CarryCapacity;
+  /** rates already adjusted for conditions; replaces the temperature bands */
+  rates?: Rates;
 }): SupplyPlan {
   const { targets, slowMin, foods, carrying, capacity } = args;
-  const rates = ratesForTemp(targets, args.highTempF);
+  const rates = args.rates ?? ratesForTemp(targets, args.highTempF);
   const slowHours = slowMin / 60;
   const needCarbs = rates.carbsGPerH * slowHours;
   const needSodium = rates.sodiumMgPerH * slowHours;
@@ -105,7 +107,7 @@ export function planSupplies(args: {
   const warnings: string[] = [];
 
   why.push(
-    `Slow case is ${fmtH(slowHours)}. ${rates.bandAboveF !== undefined ? `Using your ${rates.bandAboveF}°F+ rates. ` : ''}` +
+    `Slow case is ${fmtH(slowHours)}. ${rates.bandAboveF !== undefined ? `Using your ${rates.bandAboveF}°F+ rates. ` : args.rates ? 'Rates adjusted for this section\'s conditions. ' : ''}` +
       `${rates.carbsGPerH} g carbs, ${rates.fluidMlPerH} ml fluid and ${rates.sodiumMgPerH} mg sodium per hour.`,
   );
 

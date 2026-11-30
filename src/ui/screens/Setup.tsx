@@ -73,6 +73,7 @@ export function Setup({ raceId, tab }: { raceId: string; tab: string }) {
             primary: true,
             onClick: () => go(`/race/${raceId}/run`),
           },
+          { id: 'guide', label: 'Guided setup', detail: 'Course, pace, fuel and conditions in four steps.', onClick: () => go(`/race/${raceId}/wizard/1`) },
           { id: 'preview', label: 'Try the card', detail: 'Pretend arrival times, nothing logged.', onClick: () => go(`/race/${raceId}/setup/preview`) },
           { id: 'checklist', label: 'Pre-race checklist', detail: 'Airplane-mode, alarm and voice tests.', onClick: () => go(`/race/${raceId}/setup/checklist`) },
         ]}

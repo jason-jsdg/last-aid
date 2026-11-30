@@ -154,6 +154,39 @@ export interface PlanSettings {
   fadePct: number;
   /** pace used when there is no goal at all, min per effort-mile */
   defaultPaceMinPerEffortMile: number;
+  /** what the runner told us about their pace (guided setup) */
+  pacing?: PacingInput;
+}
+
+/** One known performance: a past result, or a typical pace at a distance. */
+export interface PacePoint {
+  miles: number;
+  /** total minutes for that distance (pace × miles for a pace entry) */
+  minutes: number;
+  /** climbing on that course, if known */
+  gainFt?: number;
+  label?: string;
+}
+
+export interface PacingInput {
+  mode: 'goal' | 'results' | 'paces';
+  points: PacePoint[];
+}
+
+/** How the runner's body handles conditions; set at the start of setup. */
+export interface ConditionSettings {
+  /** adjust rates per section for the conditions */
+  auto: boolean;
+  sweat: 'light' | 'average' | 'heavy';
+  saltySweater: boolean;
+  /** stomach struggles with solid carbs in heat */
+  heatSensitiveStomach: boolean;
+  heat: boolean;
+  sun: boolean;
+  humidity: boolean;
+  cold: boolean;
+  altitude: boolean;
+  climbing: boolean;
 }
 
 export type AlarmKind = 'carbs' | 'fluid' | 'sodium';
@@ -179,6 +212,10 @@ export interface HourlyForecast {
   time: number;
   tempF: number;
   precipProb: number;
+  /** relative humidity %, when the forecast has it */
+  humidity?: number;
+  /** cloud cover %, when the forecast has it */
+  cloudPct?: number;
 }
 
 export interface StationForecast {
@@ -198,6 +235,8 @@ export interface StationLog {
   packed?: { items: Record<string, number>; waterMl: number };
   /** prediction made when leaving, for post-race review */
   predicted?: { fastMin: number; likelyMin: number; slowMin: number };
+  /** per-hour rates for the section ahead, adjusted for conditions; alarms use these */
+  rates?: { carbsGPerH: number; fluidMlPerH: number; sodiumMgPerH: number; summary?: string };
 }
 
 export interface IntakeLog {
@@ -272,6 +311,10 @@ export interface Race {
   wakeAt?: number;
   /** runner said "keep going" on a race that looked forgotten */
   resumedAt?: number;
+  /** condition adjustments; missing on races made before Nov 30, 2026 */
+  conditions?: ConditionSettings;
+  /** guided setup finished */
+  setupDone?: boolean;
 }
 
 export type AlarmKey = AlarmKind | 'all';

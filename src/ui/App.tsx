@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushPending } from '../state/transcribe';
+import { refreshForecasts } from '../state/forecast';
 import { getPhase, isStale } from '../engine/race';
 import type { Race } from '../engine/types';
 import { alarmTitle, respond, useAlarmRunner } from '../state/alarms';
@@ -12,6 +13,7 @@ import { RaceMode } from './screens/RaceMode';
 import { Races } from './screens/Races';
 import { Setup } from './screens/Setup';
 import { LongRunNew } from './screens/LongRunNew';
+import { Wizard } from './screens/Wizard';
 
 export function App() {
   const route = useHashRoute();
@@ -40,7 +42,8 @@ export function App() {
   useEffect(() => {
     if (!hydrated) return;
     void flushPending();
-    const on = () => void flushPending();
+    void refreshForecasts();
+    const on = () => (void flushPending(), void refreshForecasts());
     window.addEventListener('online', on);
     const t = setInterval(on, 5 * 60_000);
     return () => {
@@ -57,6 +60,7 @@ export function App() {
     if (b === 'run') screen = <RaceMode raceId={id} />;
     else if (b === 'card') screen = <CardScreen raceId={id} />;
     else if (b === 'post') screen = <PostRace raceId={id} />;
+    else if (b === 'wizard') screen = <Wizard raceId={id} step={Number(c) || 1} />;
     else screen = <Setup raceId={id} tab={c ?? 'course'} />;
   } else if (a === 'longrun') {
     screen = <LongRunNew />;

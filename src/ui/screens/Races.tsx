@@ -1,6 +1,7 @@
 import { getPhase, isStale, sortedStations } from '../../engine/race';
 import { StalePrompt } from '../StalePrompt';
-import { demoRace } from '../../engine/setup';
+import { demoRace, raceFromTemplate } from '../../engine/setup';
+import { latestTemplate } from '../../engine/longrun';
 import { formatDayClock, formatDuration } from '../../engine/time';
 import { fmtDist } from '../../engine/units';
 import { useRef, useState } from 'react';
@@ -112,7 +113,7 @@ export function Races() {
         sheetTitle="Start something"
         sheet={[
           { id: 'run', label: 'Long run', detail: 'Practice your race-day fueling. Pick a duration and go.', primary: true, onClick: () => go('/longrun') },
-          { id: 'race', label: 'New race', detail: 'Import the course GPX and set up aid stations.', onClick: () => go(`/race/${createRace()}/setup/course`) },
+          { id: 'race', label: 'New race', detail: 'Four quick steps: course, pace, fuel, done.', onClick: () => go(`/race/${createRace(raceFromTemplate(latestTemplate(Object.values(races))))}/wizard/1`) },
         ]}
         actions={[
           { id: 'demo', label: 'Demo race', icon: Icons.mountain, onClick: () => go(`/race/${createRace(demoRace())}/setup/course`) },
