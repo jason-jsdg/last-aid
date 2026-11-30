@@ -4,7 +4,7 @@ import type { Race } from '../../engine/types';
 import { getPosition, speak, speechRecognitionCtor, startVoice, vibrate, type VoiceSession } from '../../state/device';
 import { useStore } from '../../state/store';
 
-export function QuickLog({ race, onToast }: { race: Race; onToast: (s: string) => void }) {
+export function QuickLog({ race, onToast, bare }: { race: Race; onToast: (s: string) => void; bare?: boolean }) {
   const logIntake = useStore((s) => s.logIntake);
   const addNote = useStore((s) => s.addNote);
   const [listening, setListening] = useState(false);
@@ -48,8 +48,8 @@ export function QuickLog({ race, onToast }: { race: Race; onToast: (s: string) =
   };
 
   return (
-    <section className="panel quicklog">
-      <h2>Quick log</h2>
+    <section className={bare ? 'quicklog' : 'panel quicklog'}>
+      {!bare && <h2>Quick log</h2>}
       <div className="qgrid">
         {quick.map((f) => (
           <button

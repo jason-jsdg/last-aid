@@ -902,3 +902,248 @@ input.short {
   font-size: 0.78rem;
   opacity: 0.8;
 }
+
+/* ── Floating companion (adapted from Endurance Logger's Sadiga button) ── */
+.race .top.compact {
+  padding-right: 64px; /* the companion's default home is this corner */
+}
+.companion {
+  all: unset;
+  position: fixed;
+  z-index: 50;
+  width: 56px;
+  height: 56px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: left 0.18s cubic-bezier(0.2, 0, 0, 1), top 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.companion.dragging {
+  transition: none;
+}
+.companion:focus-visible .companion-disc {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.companion-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: radial-gradient(circle at 35% 30%, #232a35, #10141a 70%);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 0 18px 2px color-mix(in srgb, var(--accent) 35%, transparent),
+    0 0 26px 4px rgba(220, 235, 255, 0.08);
+  animation: comp-bob 3s ease-in-out infinite;
+  transition: transform 0.12s ease;
+}
+.companion-shadow {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -10px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(220, 235, 255, 0.22);
+  filter: blur(4px);
+  animation: comp-shadow 3s ease-in-out infinite;
+}
+.companion.pressed .companion-disc {
+  animation: none;
+  transform: scale(0.86);
+}
+.companion.dragging .companion-disc,
+.companion.open .companion-disc {
+  animation: none;
+}
+.companion.dragging .companion-disc {
+  transform: scale(1.08);
+}
+.companion.pressed .companion-shadow,
+.companion.dragging .companion-shadow,
+.companion.open .companion-shadow {
+  animation: none;
+}
+@keyframes comp-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+@keyframes comp-shadow {
+  0%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scaleX(0.68);
+    opacity: 0.26;
+  }
+}
+:root[data-theme='light'] .companion-shadow {
+  background: rgba(10, 14, 20, 0.35);
+}
+
+.comp-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 11, 0.66);
+  animation: comp-fade 0.16s ease both;
+}
+:root[data-theme='light'] .comp-scrim {
+  background: rgba(10, 14, 20, 0.34);
+}
+@keyframes comp-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Tap sheet */
+.comp-sheet-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+}
+.comp-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 85vh;
+  overflow-y: auto;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  border-radius: 20px 20px 0 0;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+  animation: comp-rise 0.24s cubic-bezier(0.2, 0, 0, 1) both;
+}
+.comp-sheet h2 {
+  margin: 0;
+}
+.comp-grab {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  margin: 4px auto 10px;
+}
+.comp-sheet .quicklog {
+  margin-top: 10px;
+}
+.comp-more {
+  margin-top: 6px;
+  color: var(--muted);
+  font-weight: 600;
+}
+@keyframes comp-rise {
+  from {
+    transform: translateY(40px);
+    opacity: 0.4;
+  }
+}
+
+/* Compass */
+.compass {
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+}
+.compass-lines {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.compass.shown .compass-lines {
+  opacity: 1;
+}
+.compass-arc {
+  fill: none;
+  stroke: rgba(154, 166, 181, 0.85);
+  stroke-width: 1;
+}
+.compass-tick {
+  stroke: rgba(154, 166, 181, 0.6);
+  stroke-width: 1;
+}
+.compass-conn {
+  stroke: rgba(154, 166, 181, 0.4);
+  stroke-width: 1;
+}
+.compass-node {
+  all: unset;
+  position: fixed;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  box-sizing: border-box;
+  opacity: 0.4;
+  transform: translateY(28px);
+  transition:
+    transform 0.24s cubic-bezier(0.2, 0, 0, 1),
+    opacity 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
+.compass.shown .compass-node {
+  opacity: 1;
+  transform: none;
+}
+.compass-node:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.compass-node:active {
+  transform: scale(0.92);
+}
+.compass-label {
+  font: 600 8px/1 ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  text-transform: uppercase;
+  max-width: 50px;
+  text-align: center;
+}
+.compass-node.destructive,
+.compass-node.destructive .compass-label {
+  color: var(--bad);
+}
+.compass-node.active {
+  border-color: var(--accent);
+}
+.compass-node.active .compass-icon {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-disc,
+  .companion-shadow {
+    animation: none;
+  }
+  .comp-sheet,
+  .comp-scrim {
+    animation: none;
+  }
+  .compass-node,
+  .compass-lines {
+    transition: none;
+  }
+}
