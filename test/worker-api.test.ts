@@ -156,3 +156,22 @@ describe('busy models', () => {
     expect(urls.every((u) => u.includes('gemini-3.8-flash'))).toBe(true);
   });
 });
+
+describe('time limits', () => {
+  it('stops when Google never answers, without trying every model', async () => {
+    let calls = 0;
+    const hang = (_url: string, init: RequestInit) =>
+      new Promise<Response>((_res, rej) => {
+        calls++;
+        init.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      });
+    // @ts-expect-error plain JS module
+    const { callGemini } = await import('../worker/api.js');
+    const t0 = Date.now();
+    const r = await callGemini('AQ.k', { contents: [] }, hang, ['m1', 'm2', 'm3'], 0, 3000);
+    expect(r.ok).toBe(false);
+    expect(r.status).toBe(504);
+    expect(Date.now() - t0).toBeLessThan(4000);
+    expect(calls).toBeLessThanOrEqual(2);
+  });
+});

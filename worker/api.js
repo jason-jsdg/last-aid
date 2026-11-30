@@ -52,17 +52,24 @@ function withoutThinking(payload) {
 
 const BUSY = (status) => status === 429 || status === 500 || status === 503 || status === 504;
 
-export async function callGemini(key, payload, fetchImpl = fetch, models = GEMINI_MODELS, retryDelayMs = 1500) {
+// Hard limits so a slow Google never leaves the runner waiting.
+const CALL_TIMEOUT_MS = 12_000;
+export const TOTAL_BUDGET_MS = 25_000;
+
+export async function callGemini(key, payload, fetchImpl = fetch, models = GEMINI_MODELS, retryDelayMs = 1500, budgetMs = TOTAL_BUDGET_MS) {
+  const deadline = Date.now() + budgetMs;
+  const timeLeft = () => deadline - Date.now();
   let last = { ok: false, status: 0, message: 'no model tried' };
   for (const model of models) {
-    let r = await callModel(key, model, withThinking(payload, model), fetchImpl);
+    if (timeLeft() < 2000) return { ...last, status: last.status || 504, message: last.message || 'Timed out waiting for Google.' };
+    let r = await callModel(key, model, withThinking(payload, model), fetchImpl, timeLeft);
     // Overloaded: one short retry on the same model before moving on.
-    if (!r.ok && BUSY(r.status)) {
+    if (!r.ok && BUSY(r.status) && timeLeft() > retryDelayMs + 4000) {
       await new Promise((res) => setTimeout(res, retryDelayMs));
-      r = await callModel(key, model, withThinking(payload, model), fetchImpl);
+      r = await callModel(key, model, withThinking(payload, model), fetchImpl, timeLeft);
     }
     // A model that rejects the thinking setting still works without it.
-    if (!r.ok && r.status === 400 && /thinking/i.test(r.message ?? '')) r = await callModel(key, model, withoutThinking(payload), fetchImpl);
+    if (!r.ok && r.status === 400 && /thinking/i.test(r.message ?? '')) r = await callModel(key, model, withoutThinking(payload), fetchImpl, timeLeft);
     if (r.ok) return { ...r, model };
     last = { ...r, model };
     // A retired (404) or busy model is worth trying the next one; a bad key is not.
@@ -71,22 +78,34 @@ export async function callGemini(key, payload, fetchImpl = fetch, models = GEMIN
   return last;
 }
 
-async function callModel(key, model, payload, fetchImpl) {
+async function callModel(key, model, payload, fetchImpl, timeLeft = () => CALL_TIMEOUT_MS) {
   const order = key.startsWith('AQ.') ? [ENDPOINTS[1], ENDPOINTS[0]] : ENDPOINTS;
   let last = { ok: false, status: 0, message: 'no endpoint tried' };
   let notFound;
   for (const ep of order) {
+    const limit = Math.min(CALL_TIMEOUT_MS, timeLeft() - 500);
+    if (limit < 1500) return { ok: false, status: 504, via: ep.via, message: 'Timed out waiting for Google.' };
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), limit);
+    const t0 = Date.now();
     let res;
     try {
       res = await fetchImpl(ep.url(model), {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(payload),
+        signal: ctl.signal,
       });
     } catch (e) {
-      last = { ok: false, status: 0, via: ep.via, message: String(e).slice(0, 200) };
+      clearTimeout(timer);
+      const timedOut = ctl.signal.aborted;
+      console.log(JSON.stringify({ gemini: model, via: ep.via, status: timedOut ? 'timeout' : 'fetch-error', ms: Date.now() - t0 }));
+      last = { ok: false, status: timedOut ? 504 : 0, via: ep.via, message: timedOut ? `No answer from Google in ${Math.round(limit / 1000)} s.` : String(e).slice(0, 200) };
+      if (timedOut) return last; // slow, not refused: don't double the wait on the other endpoint
       continue;
     }
+    clearTimeout(timer);
+    console.log(JSON.stringify({ gemini: model, via: ep.via, status: res.status, ms: Date.now() - t0 }));
     if (res.ok) return { ok: true, status: res.status, via: ep.via, data: await res.json() };
     const text = await res.text().catch(() => '');
     let message = text;

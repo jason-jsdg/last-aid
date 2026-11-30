@@ -17,7 +17,7 @@ export function foodHints(foods: FoodItem[]): string[] {
   return [...new Set(foods.flatMap((f) => [f.name, ...f.aliases]).map((s) => s.trim()).filter(Boolean))];
 }
 
-export async function transcribeClip(audioDataUrl: string, hints: string[], timeoutMs = 20_000): Promise<string> {
+export async function transcribeClip(audioDataUrl: string, hints: string[], timeoutMs = 35_000): Promise<string> {
   const m = audioDataUrl.match(/^data:([^;,]+)[^,]*;base64,(.*)$/);
   if (!m) throw new TranscribeError('bad-audio');
   if (!navigator.onLine) throw new TranscribeError('offline');
